@@ -25,13 +25,14 @@ enum Language {
 }
 
 // Voice names mapped to Indian names (internal Gemini mapping hidden)
-// Ananya=Aoede, Priya=Puck, Chitra=Charon, Kavya=Kore, Farhan=Fenrir
+// Ananya=Aoede, Priya=Puck, Chitra=Charon, Kavya=Kore, Farhan=Fenrir, Shimmer=Shimmer
 enum VoiceName {
   ANANYA
   PRIYA
   CHITRA
   KAVYA
   FARHAN
+  SHIMMER
 }
 
 // Sentiment analysis result
@@ -84,6 +85,10 @@ model VoiceAgent {
   siAuthHeader          String?   // Authorization header value for SI (e.g., "Bearer xxx")
   waybeoEndpointUrl     String?   // Waybeo callback URL
   waybeoAuthHeader      String?   // Authorization header value for Waybeo
+  
+  // RxOne integration fields
+  userId                String?   // RxOne user ID (e.g., "bf340db3-512a-456f-be1f-d1dbd3ca93a6")
+  agentId               String?   // RxOne agent ID (e.g., "6978b2ea64b7d02ee9042b25")
 
   createdAt     DateTime          @default(now())
   updatedAt     DateTime          @updatedAt

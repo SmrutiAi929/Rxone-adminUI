@@ -7,6 +7,7 @@ export const VOICE_NAMES = {
   CHITRA: "Chitra",
   KAVYA: "Kavya",
   FARHAN: "Farhan",
+  SHIMMER: "Shimmer",  // Female voice for RxOne healthcare agents
 } as const;
 
 export const ACCENTS = {
@@ -34,7 +35,7 @@ export const createVoiceAgentSchema = z.object({
   greeting: z.string().min(1, "Greeting is required").max(500).default("Namaste! Aapka swagat hai. Main aapki kya madad kar sakti hoon?"),
   accent: z.enum(["INDIAN", "AMERICAN", "BRITISH"]).default("INDIAN"),
   language: z.enum(["ENGLISH", "HINDI"]).default("HINDI"),
-  voiceName: z.enum(["ANANYA", "PRIYA", "CHITRA", "KAVYA", "FARHAN"]).default("ANANYA"),
+  voiceName: z.enum(["ANANYA", "PRIYA", "CHITRA", "KAVYA", "FARHAN", "SHIMMER"]).default("ANANYA"),
   isActive: z.boolean().default(true),
   systemInstructions: z.string().max(50000).nullish(),
   // Payload templates for post-call webhooks (JSON objects)

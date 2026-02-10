@@ -982,10 +982,41 @@ async def main() -> None:
     Config.validate(cfg)
     cfg.print_config()
 
-    # websockets.serve passes (websocket, path) for the legacy API; handler accepts both.
-    async with websockets.serve(handle_client, cfg.HOST, cfg.PORT):
-        print(f"✅ Telephony WS listening on ws://{cfg.HOST}:{cfg.PORT}{cfg.WS_PATH}")
+    # Import Exotel handler
+    from exotel_handler import handle_exotel_client
+
+    async def route_handler(websocket, path):
+        """
+        Route WebSocket connections to appropriate handler based on path.
+        
+        - /ws (Waybeo) -> handle_client (automotive agents: Kia, Tata, Skoda)
+        - /exotel (Exotel) -> handle_exotel_client (RxOne healthcare agents)
+        """
+        from urllib.parse import urlparse
+        
+        parsed_url = urlparse(path or "")
+        base_path = parsed_url.path
+        
+        if base_path == cfg.EXOTEL_WS_PATH:
+            # RxOne healthcare agents (Exotel protocol)
+            print(f"[telephony] 🏥 Routing to Exotel handler: {path}")
+            await handle_exotel_client(websocket, path, cfg)
+        elif base_path == cfg.WS_PATH:
+            # Automotive agents (Waybeo protocol)
+            print(f"[telephony] 🚗 Routing to Waybeo handler: {path}")
+            await handle_client(websocket, path)
+        else:
+            # Unknown path
+            print(f"[telephony] ❌ Unknown path: {path}")
+            await websocket.close(code=1008, reason=f"Unknown path: {path}")
+
+    # Start WebSocket server with routing
+    async with websockets.serve(route_handler, cfg.HOST, cfg.PORT):
+        print(f"✅ Telephony WS listening on ws://{cfg.HOST}:{cfg.PORT}")
+        print(f"   - Waybeo (automotive): {cfg.WS_PATH}")
+        print(f"   - Exotel (RxOne healthcare): {cfg.EXOTEL_WS_PATH}")
         await asyncio.Future()
+
 
 
 if __name__ == "__main__":

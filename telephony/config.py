@@ -29,7 +29,8 @@ class Config:
     # Server
     HOST: str = os.getenv("HOST", "0.0.0.0")
     PORT: int = int(os.getenv("PORT", os.getenv("PYTHON_PORT", "8081")))
-    WS_PATH: str = os.getenv("WS_PATH", "/ws")
+    WS_PATH: str = os.getenv("WS_PATH", "/ws")  # Waybeo endpoint
+    EXOTEL_WS_PATH: str = os.getenv("EXOTEL_WS_PATH", "/exotel")  # Exotel endpoint for RxOne
 
     DEBUG: bool = _env_bool("DEBUG", False)
     LOG_TRANSCRIPTS: bool = _env_bool("LOG_TRANSCRIPTS", True)  # Show transcript text in logs
@@ -83,12 +84,16 @@ class Config:
 
         if not cfg.WS_PATH.startswith("/"):
             raise ValueError("WS_PATH must start with '/' (e.g. /ws or /wsNew1)")
+        
+        if not cfg.EXOTEL_WS_PATH.startswith("/"):
+            raise ValueError("EXOTEL_WS_PATH must start with '/' (e.g. /exotel)")
 
     def print_config(self) -> None:
         print("=" * 68)
         print("VoiceAgent Telephony (Gemini Live) - Configuration")
         print("=" * 68)
-        print(f"Server: ws://{self.HOST}:{self.PORT}{self.WS_PATH}")
+        print(f"Waybeo endpoint: ws://{self.HOST}:{self.PORT}{self.WS_PATH}")
+        print(f"Exotel endpoint: ws://{self.HOST}:{self.PORT}{self.EXOTEL_WS_PATH}")
         print(f"Gemini model: {self.GEMINI_MODEL}")
         print(f"Voice: {self.GEMINI_VOICE}")
         print(f"Location: {self.GEMINI_LOCATION}")
