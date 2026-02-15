@@ -182,13 +182,16 @@ server {
     listen 443 ssl;
     server_name voiceagent.example.com;
 
-    # Admin UI
+    # Admin UI (longer timeouts avoid 504 when Next.js compiles or DB is slow)
     location / {
         proxy_pass http://127.0.0.1:3100;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
         proxy_set_header Host $host;
+        proxy_connect_timeout 60s;
+        proxy_send_timeout 120s;
+        proxy_read_timeout 120s;
     }
 
     # Telephony WebSocket

@@ -13,13 +13,24 @@ export default function NewVoiceAgentPage() {
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
     name: "",
+    slug: "",
     phoneNumber: "",
     engine: "PRIMARY" as keyof typeof ENGINE_LABELS,
-    greeting: "Hello! Welcome to Kia. How can I help you today?",
+    greeting: "Namaskar, welcome to our hospital. How may I help you today?",
     accent: "INDIAN" as keyof typeof ACCENTS,
     language: "ENGLISH" as keyof typeof LANGUAGES,
     voiceName: "ANANYA" as keyof typeof VOICE_NAMES,
   });
+
+  // Auto-generate slug from name
+  const handleNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const name = e.target.value;
+    const slug = name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    setForm({ ...form, name, slug });
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -33,8 +44,9 @@ export default function NewVoiceAgentPage() {
       const data = await res.json();
       router.push(`/voiceagents/${data.id}`);
     } else {
+      const error = await res.json();
       setSaving(false);
-      alert("Failed to create VoiceAgent");
+      alert(`Failed to create VoiceAgent: ${error.error || 'Unknown error'}`);
     }
   };
 
@@ -50,10 +62,26 @@ export default function NewVoiceAgentPage() {
             </label>
             <Input
               value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-              placeholder="e.g. Kia VoiceAgent"
+              onChange={handleNameChange}
+              placeholder="e.g. Artemis Hospital"
               required
             />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">
+              Slug *
+            </label>
+            <Input
+              value={form.slug}
+              onChange={(e) => setForm({ ...form, slug: e.target.value.toLowerCase().replace(/[^a-z0-9-_]/g, '') })}
+              placeholder="e.g. artemis-hospital"
+              pattern="[a-z0-9_-]+"
+              required
+            />
+            <p className="mt-1 text-xs text-slate-400">
+              Unique identifier (lowercase, alphanumeric, dashes/underscores only)
+            </p>
           </div>
 
           <div>
@@ -74,7 +102,7 @@ export default function NewVoiceAgentPage() {
             <Textarea
               value={form.greeting}
               onChange={(e) => setForm({ ...form, greeting: e.target.value })}
-              placeholder="Hello! Welcome to Kia..."
+              placeholder="Namaskar, welcome to Artemis Hospital..."
               rows={3}
               required
             />
@@ -164,6 +192,3 @@ export default function NewVoiceAgentPage() {
     </div>
   );
 }
-
-
-

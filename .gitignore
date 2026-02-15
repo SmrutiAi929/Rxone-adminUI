@@ -1,0 +1,59 @@
+# RxOne specific
+admin-ui/.env
+admin-ui/.env.local
+admin-ui/.env.*.local
+*.backup
+*.original
+
+# Node
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+.npm
+.yarn/cache
+.yarn/unplugged
+.yarn/install-state.gz
+.yarn/build-state.yml
+.node_repl_history
+
+# Next.js
+.next/
+out/
+.turbo
+.vercel
+
+# Telephony
+telephony/.env
+telephony/.env.local
+telephony/venv/
+telephony/__pycache__/
+telephony/*.log
+telephony/logs/
+
+# Data directories
+/data/
+
+# OS & IDE
+.DS_Store
+*.swp
+*.swo
+.idea/
+.vscode/
+
+# TypeScript / testing (optional, for later)
+*.tsbuildinfo
+coverage/
+.nyc_output/
+
+# Python (extra)
+.mypy_cache/
+.pytest_cache/
+*.pyc
+
+# Misc
+*.log
+.env
+.env.local
+.env.*.local

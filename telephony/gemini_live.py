@@ -130,7 +130,12 @@ class GeminiLiveSession:
 
     @staticmethod
     def _generate_access_token() -> str:
-        creds, _ = google.auth.default()
+        creds, _ = google.auth.default(
+            scopes=[
+                "https://www.googleapis.com/auth/cloud-platform",
+                "https://www.googleapis.com/auth/generative-language",
+            ]
+        )
         if not creds.valid:
             creds.refresh(Request())
         return creds.token
@@ -143,9 +148,9 @@ class GeminiLiveSession:
         }
         ssl_context = ssl.create_default_context(cafile=certifi.where())
 
-        # Use extra_headers for broad compatibility with websockets versions.
+        # websockets v14+ (the version on this system is v16.0) renamed extra_headers to additional_headers.
         self._ws = await websockets.connect(
-            self.cfg.service_url, extra_headers=headers, ssl=ssl_context
+            self.cfg.service_url, additional_headers=headers, ssl=ssl_context
         )
 
         # Send setup message (log it for debugging)

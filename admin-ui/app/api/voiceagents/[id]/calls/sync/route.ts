@@ -10,7 +10,7 @@ interface QueueProcessorResult {
   success: boolean;
   extracted_data?: {
     full_name?: string;
-    car_model?: string;
+    doctor_name?: string;
     email_id?: string;
     test_drive_interest?: string;
     confidence_scores?: Record<string, number>;

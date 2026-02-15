@@ -9,81 +9,46 @@ import { Card } from "@/components/ui/Card";
 import { VOICE_NAMES, ACCENTS, LANGUAGES, ENGINE_LABELS } from "@/lib/validation";
 import { deriveTemplateFromSample } from "@/lib/samplePayloadDeriver";
 
-// Default SI payload template
-const DEFAULT_SI_TEMPLATE = {
-  id: "bot_{call_id}",
-  customer_name: "{agent_name}",
-  call_ref_id: "{call_id}",
-  call_vendor: "Waybeo",
-  recording_url: "",
-  start_time: "{start_time}",
-  end_time: "{end_time}",
-  duration: "{duration_sec}",
-  store_code: "{store_code}",
-  customer_number: "{customer_number}",
-  language: {
-    welcome: "hindi",
-    conversational: "{detected_language}"
+// Default RxOne payload template (sent to your endpoint after call – voice AI outcome + transcript)
+const DEFAULT_RXONE_TEMPLATE = {
+  call_sid: "{call_sid}",
+  user_id: "{user_id}",
+  agent_id: "{agent_id}",
+  caller_name: "{caller_name}",
+  phone: "{customer_number}",
+  interaction_type: "call",
+  call_purpose: "{call_purpose}",
+  call_outcome: "{completion_status}",
+  transcript: {
+    summary: "{transcript_summary}",
+    segments: []
   },
-  dealer_routing: {
-    status: "{transfer_status}",
-    reason: "{transfer_reason}",
-    time: "{end_time}"
-  },
-  dropoff: {
-    time: "{end_time}",
-    action: "email"
-  },
-  completion_status: "{completion_status}",
-  response_data: [
-    {
-      key_label: "What's your name",
-      key_value: "name",
-      key_response: "{extracted.name}",
-      attempts: 1,
-      remarks: "{extracted.name ? 'verified' : 'not_captured'}"
-    },
-    {
-      key_label: "Which model you are looking for",
-      key_value: "model",
-      key_response: "{extracted.model}",
-      attempts: 1,
-      remarks: "{extracted.model ? 'verified' : 'not_captured'}"
-    },
-    {
-      key_label: "Do you want to schedule a test drive",
-      key_value: "test_drive",
-      key_response: "{extracted.test_drive}",
-      attempts: 1,
-      remarks: "{extracted.test_drive ? 'verified' : 'not_captured'}"
-    },
-    {
-      key_label: "What is your email id",
-      key_value: "email",
-      key_response: "{extracted.email}",
-      attempts: 0,
-      remarks: "{extracted.email ? 'verified' : 'not_captured'}"
-    }
-  ]
+  appointment_booking_details: {},
+  meta: {
+    channel: "voice_ai",
+    source: "artemis_telephony",
+    language: "en-IN",
+    raw_data: {}
+  }
 };
 
-// Default Waybeo payload template (matches Waybeo bot-call API format)
-const DEFAULT_WAYBEO_TEMPLATE = {
-  callId: "{call_id}",
-  command: "data_record",
-  parameters: [
-    { key: "bot_reference_id", value: "bot_{call_id}" },
-    { key: "data_capture_status", value: "{completion_status}" },
-    { key: "customer_name", value: "{extracted.name}" },
-    { key: "customer_number", value: "{customer_number}" },
-    { key: "store_code", value: "{store_code}" },
-    { key: "car_model", value: "{extracted.model}" },
-    { key: "test_drive_interest", value: "{extracted.test_drive}" },
-    { key: "email_id", value: "{extracted.email}" },
-    { key: "call_duration", value: "{duration_sec}" },
-    { key: "call_start_time", value: "{start_time}" },
-    { key: "call_end_time", value: "{end_time}" },
-  ]
+// Default Exotel payload structure (what Exotel sends – start event / stream)
+const DEFAULT_EXOTEL_TEMPLATE = {
+  event: "start",
+  stream_sid: "a9126601153ca677a2960332408d1a23",
+  sequence_number: "1",
+  start: {
+    stream_sid: "a9126601153ca677a2960332408d1a23",
+    call_sid: "0714f50a6dde29d8b885fa9f8d761a23",
+    account_sid: "rxone1",
+    from: "09556091099",
+    to: "01143146492",
+    media_format: {
+      encoding: "base64",
+      sample_rate: "8000",
+      bit_rate: "128kbps"
+    }
+  }
 };
 
 interface VoiceAgent {
@@ -106,6 +71,8 @@ interface VoiceAgent {
   siAuthHeader?: string;
   waybeoEndpointUrl?: string;
   waybeoAuthHeader?: string;
+  rxoneUserId?: string | null;
+  rxoneAgentId?: string | null;
   // Saved sample payloads for reference
   siSamplePayload?: object;
   waybeoSamplePayload?: object;
@@ -153,6 +120,8 @@ export default function ConfigurationPage() {
   const [siAuthHeader, setSiAuthHeader] = useState("");
   const [waybeoEndpointUrl, setWaybeoEndpointUrl] = useState("");
   const [waybeoAuthHeader, setWaybeoAuthHeader] = useState("");
+  const [rxoneUserId, setRxoneUserId] = useState("");
+  const [rxoneAgentId, setRxoneAgentId] = useState("");
   // Sample payload state
   const [siSamplePayload, setSiSamplePayload] = useState("");
   const [waybeoSamplePayload, setWaybeoSamplePayload] = useState("");
@@ -186,12 +155,12 @@ export default function ConfigurationPage() {
         setSiPayloadTemplate(
           data.siPayloadTemplate 
             ? JSON.stringify(data.siPayloadTemplate, null, 2)
-            : JSON.stringify(DEFAULT_SI_TEMPLATE, null, 2)
+            : JSON.stringify(DEFAULT_RXONE_TEMPLATE, null, 2)
         );
         setWaybeoPayloadTemplate(
           data.waybeoPayloadTemplate
             ? JSON.stringify(data.waybeoPayloadTemplate, null, 2)
-            : JSON.stringify(DEFAULT_WAYBEO_TEMPLATE, null, 2)
+            : JSON.stringify(DEFAULT_EXOTEL_TEMPLATE, null, 2)
         );
         // Set webhook endpoints
         setSiCustomerName(data.siCustomerName || "");
@@ -199,6 +168,8 @@ export default function ConfigurationPage() {
         setSiAuthHeader(data.siAuthHeader || "");
         setWaybeoEndpointUrl(data.waybeoEndpointUrl || "");
         setWaybeoAuthHeader(data.waybeoAuthHeader || "");
+        setRxoneUserId(data.rxoneUserId || "");
+        setRxoneAgentId(data.rxoneAgentId || "");
         // Load saved sample payloads
         if (data.siSamplePayload) {
           setSiSamplePayload(JSON.stringify(data.siSamplePayload, null, 2));
@@ -222,7 +193,7 @@ export default function ConfigurationPage() {
     try {
       siTemplate = JSON.parse(siPayloadTemplate);
     } catch {
-      alert("Invalid JSON in SI Payload Template");
+      alert("Invalid JSON in RxOne Payload Template");
       setSaving(false);
       return;
     }
@@ -230,7 +201,7 @@ export default function ConfigurationPage() {
     try {
       waybeoTemplate = JSON.parse(waybeoPayloadTemplate);
     } catch {
-      alert("Invalid JSON in Waybeo Payload Template");
+      alert("Invalid JSON in Exotel Payload Template");
       setSaving(false);
       return;
     }
@@ -265,6 +236,8 @@ export default function ConfigurationPage() {
       siAuthHeader: siAuthHeader || null,
       waybeoEndpointUrl: waybeoEndpointUrl || null,
       waybeoAuthHeader: waybeoAuthHeader || null,
+      rxoneUserId: rxoneUserId.trim() || null,
+      rxoneAgentId: rxoneAgentId.trim() || null,
     };
     // Include sample payloads when they have content
     if (siSample !== undefined) patchBody.siSamplePayload = siSample;
@@ -294,7 +267,7 @@ export default function ConfigurationPage() {
       const waybeoValidation = result?.templateValidation?.waybeo;
       const issues = [
         ...(siValidation?.unknownPlaceholders ?? []).map((item: string) => `SI: ${item}`),
-        ...(waybeoValidation?.unknownPlaceholders ?? []).map((item: string) => `Waybeo: ${item}`),
+        ...(waybeoValidation?.unknownPlaceholders ?? []).map((item: string) => `Exotel: ${item}`),
       ];
 
       if (issues.length > 0) {
@@ -319,11 +292,11 @@ export default function ConfigurationPage() {
   };
 
   const resetSiTemplate = () => {
-    setSiPayloadTemplate(JSON.stringify(DEFAULT_SI_TEMPLATE, null, 2));
+    setSiPayloadTemplate(JSON.stringify(DEFAULT_RXONE_TEMPLATE, null, 2));
   };
 
   const resetWaybeoTemplate = () => {
-    setWaybeoPayloadTemplate(JSON.stringify(DEFAULT_WAYBEO_TEMPLATE, null, 2));
+    setWaybeoPayloadTemplate(JSON.stringify(DEFAULT_EXOTEL_TEMPLATE, null, 2));
   };
 
   const handleDeriveSiTemplate = () => {
@@ -360,7 +333,7 @@ export default function ConfigurationPage() {
 
   const handleTestSiWebhook = async () => {
     if (!siEndpointUrl) {
-      setSiTestResult({ success: false, error: "Please enter an SI Endpoint URL first" });
+      setSiTestResult({ success: false, error: "Please enter a RxOne Endpoint URL first" });
       return;
     }
 
@@ -401,7 +374,7 @@ export default function ConfigurationPage() {
 
   const handleTestWaybeoWebhook = async () => {
     if (!waybeoEndpointUrl) {
-      setWaybeoTestResult({ success: false, error: "Please enter a Waybeo Endpoint URL first" });
+      setWaybeoTestResult({ success: false, error: "Please enter an Exotel Endpoint URL first" });
       return;
     }
 
@@ -409,7 +382,7 @@ export default function ConfigurationPage() {
     try {
       payload = JSON.parse(waybeoPayloadTemplate);
     } catch {
-      setWaybeoTestResult({ success: false, error: "Invalid JSON in payload template" });
+      setWaybeoTestResult({ success: false, error: "Invalid JSON in Exotel payload template" });
       return;
     }
 
@@ -456,8 +429,8 @@ export default function ConfigurationPage() {
     { id: "settings" as const, label: "General Settings" },
     { id: "instructions" as const, label: "System Instructions" },
     { id: "technical" as const, label: "Technical" },
-    { id: "si" as const, label: "SI Payload" },
-    { id: "waybeo" as const, label: "Waybeo Payload" },
+    { id: "si" as const, label: "RxOne Payload" },
+    { id: "waybeo" as const, label: "Exotel Payload" },
   ];
 
   return (
@@ -683,8 +656,8 @@ export default function ConfigurationPage() {
                 </div>
                 <div className="text-slate-500 text-xs space-y-1">
                   <div>• <code>transcripts/</code> - Conversation transcripts</div>
-                  <div>• <code>si/</code> - SI webhook payloads</div>
-                  <div>• <code>waybeo/</code> - Waybeo callback payloads</div>
+                  <div>• <code>si/</code> - RxOne webhook payloads</div>
+                  <div>• <code>waybeo/</code> - Exotel callback payloads</div>
                 </div>
               </div>
             </div>
@@ -698,11 +671,11 @@ export default function ConfigurationPage() {
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="w-2 h-2 bg-emerald-500 rounded-full"></span>
-                  Generate & save SI payload
+                  Generate & save RxOne payload
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="w-2 h-2 bg-emerald-500 rounded-full"></span>
-                  Generate & save Waybeo payload
+                  Generate & save Exotel payload
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="w-2 h-2 bg-emerald-500 rounded-full"></span>
@@ -714,16 +687,19 @@ export default function ConfigurationPage() {
         </Card>
       )}
 
-      {/* SI Payload Template Tab */}
+      {/* RxOne Payload Template Tab */}
       {activeTab === "si" && (
         <Card className="p-6 space-y-5">
           <div className="flex items-start justify-between">
             <div>
-              <h2 className="text-lg font-semibold text-slate-900">SI Payload Template</h2>
+              <h2 className="text-lg font-semibold text-slate-900">RxOne Payload Template</h2>
               <p className="mt-1 text-sm text-slate-500">
-                JSON structure for Single Interface webhook payload. Use placeholders like{" "}
-                <code className="bg-slate-100 px-1 rounded">{"{call_id}"}</code>,{" "}
-                <code className="bg-slate-100 px-1 rounded">{"{extracted.name}"}</code> etc.
+                JSON structure for RxOne webhook payload (sent to your endpoint after each call). Use placeholders like{" "}
+                <code className="bg-slate-100 px-1 rounded">{"{call_sid}"}</code>,{" "}
+                <code className="bg-slate-100 px-1 rounded">{"{user_id}"}</code>,{" "}
+                <code className="bg-slate-100 px-1 rounded">{"{agent_id}"}</code>,{" "}
+                <code className="bg-slate-100 px-1 rounded">{"{caller_name}"}</code>,{" "}
+                <code className="bg-slate-100 px-1 rounded">{"{transcript_summary}"}</code>. meta.raw_data can hold the full Exotel start event.
               </p>
             </div>
             <Button variant="secondary" onClick={resetSiTemplate} className="text-xs">
@@ -744,6 +720,36 @@ export default function ConfigurationPage() {
                 {siTestLoading ? "Testing..." : "🧪 Test Webhook"}
               </Button>
             </div>
+            <div className="grid gap-4 md:grid-cols-2">
+              <div>
+                <label className="block text-xs font-medium text-indigo-700 mb-1">
+                  RxOne User ID
+                </label>
+                <Input
+                  value={rxoneUserId}
+                  onChange={(e) => setRxoneUserId(e.target.value)}
+                  placeholder="bf340db3-512a-456f-be1f-d1dbd3ca93a6"
+                  className="text-sm font-mono"
+                />
+                <p className="mt-1 text-xs text-indigo-600">
+                  Sent as user_id in RxOne payload (same for all agents)
+                </p>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-indigo-700 mb-1">
+                  RxOne Agent ID
+                </label>
+                <Input
+                  value={rxoneAgentId}
+                  onChange={(e) => setRxoneAgentId(e.target.value)}
+                  placeholder="e.g. 6978b2ea64b7d02ee9042b25"
+                  className="text-sm font-mono"
+                />
+                <p className="mt-1 text-xs text-indigo-600">
+                  Sent as agent_id in RxOne payload (unique per agent)
+                </p>
+              </div>
+            </div>
             <div className="grid gap-4 md:grid-cols-3">
               <div>
                 <label className="block text-xs font-medium text-indigo-700 mb-1">
@@ -752,21 +758,21 @@ export default function ConfigurationPage() {
                 <Input
                   value={siCustomerName}
                   onChange={(e) => setSiCustomerName(e.target.value)}
-                  placeholder="Kia"
+                  placeholder="RxOne"
                   className="text-sm"
                 />
                 <p className="mt-1 text-xs text-indigo-600">
-                  Account identifier passed in payload (e.g., &quot;Kia&quot;, &quot;LakmeSalon&quot;)
+                  Account identifier passed in payload (e.g., &quot;RxOne&quot;, &quot;GIVA&quot;)
                 </p>
               </div>
               <div>
                 <label className="block text-xs font-medium text-indigo-700 mb-1">
-                  SI Endpoint URL
+                  RxOne Endpoint URL
                 </label>
                 <Input
                   value={siEndpointUrl}
                   onChange={(e) => setSiEndpointUrl(e.target.value)}
-                  placeholder="https://testing.myspotlight.co/api/voicebot-lead-save"
+                  placeholder="https://your-api.com/rxone-call-back"
                   className="text-sm"
                 />
                 <p className="mt-1 text-xs text-indigo-600">
@@ -845,7 +851,7 @@ export default function ConfigurationPage() {
               <div>
                 <h4 className="text-sm font-semibold text-emerald-800">Paste Sample Payload</h4>
                 <p className="text-xs text-emerald-600 mt-0.5">
-                  Paste a real or dummy SI payload with sample values. The system will auto-derive the template
+                  Paste a real or dummy RxOne payload with sample values. The system will auto-derive the template
                   by replacing known values with dynamic placeholders. You can update this anytime to change the format.
                 </p>
               </div>
@@ -862,10 +868,10 @@ export default function ConfigurationPage() {
               value={siSamplePayload}
               onChange={(e) => { setSiSamplePayload(e.target.value); setSiDeriveResult(null); setDeriveError(null); }}
               rows={12}
-              placeholder='Paste a sample SI payload JSON here, e.g.:\n{"id":"bot_abc123","customer_name":"Kia","call_ref_id":"abc123","duration":79,...}'
+              placeholder='Paste a sample RxOne payload, e.g.:\n{"call_sid":"...","user_id":"...","agent_id":"...","caller_name":"Kuna","phone":"+919556091099","call_outcome":"successful","transcript":{"summary":"..."},...}'
               className="font-mono text-xs leading-relaxed"
             />
-            {/* Status indicator for SI sample */}
+            {/* Status indicator for RxOne sample */}
             <div className="flex items-center justify-between text-xs">
               <span className={siSamplePayload.trim() ? "text-emerald-600" : "text-slate-400"}>
                 {siSamplePayload.trim() 
@@ -901,53 +907,49 @@ export default function ConfigurationPage() {
           </div>
 
           <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
-            <h4 className="text-sm font-semibold text-blue-800 mb-2">Available Placeholders</h4>
+            <h4 className="text-sm font-semibold text-blue-800 mb-2">Available Placeholders (RxOne payload)</h4>
             <div className="grid grid-cols-2 md:grid-cols-3 gap-2 text-xs text-blue-700">
-              <code>{"{call_id}"}</code>
-              <code>{"{agent_name}"}</code>
-              <code>{"{agent_slug}"}</code>
+              <code>{"{call_sid}"}</code>
+              <code>{"{user_id}"}</code>
+              <code>{"{agent_id}"}</code>
+              <code>{"{caller_name}"}</code>
+              <code>{"{customer_number}"}</code>
+              <code>{"{call_purpose}"}</code>
+              <code>{"{completion_status}"}</code>
+              <code>{"{transcript_summary}"}</code>
               <code>{"{start_time}"}</code>
               <code>{"{end_time}"}</code>
               <code>{"{duration_sec}"}</code>
-              <code>{"{customer_number}"}</code>
-              <code>{"{store_code}"}</code>
-              <code>{"{completion_status}"}</code>
-              <code>{"{detected_language}"}</code>
-              <code>{"{extracted.name}"}</code>
-              <code>{"{extracted.model}"}</code>
-              <code>{"{extracted.test_drive}"}</code>
-              <code>{"{extracted.email}"}</code>
-              <code>{"{transfer_status}"}</code>
-              <code>{"{transfer_reason}"}</code>
+              <code>{"{recording_url}"}</code>
             </div>
           </div>
 
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-2">
-              Payload Template
+              RxOne Payload Template
               <span className="text-xs text-slate-400 font-normal ml-2">
-                (auto-generated from sample or manually editable)
+                (call_sid, user_id, agent_id, caller_name, phone, transcript, meta.raw_data; auto-derived from sample or editable)
               </span>
             </label>
             <Textarea
               value={siPayloadTemplate}
               onChange={(e) => setSiPayloadTemplate(e.target.value)}
               rows={25}
-              placeholder="Enter SI payload JSON template..."
+              placeholder='{"call_sid":"...","user_id":"...","agent_id":"...","caller_name":"...","phone":"...","call_outcome":"...","transcript":{"summary":"...","segments":[]},"meta":{"channel":"voice_ai","source":"artemis_telephony","raw_data":{}}}'
               className="font-mono text-xs leading-relaxed"
             />
           </div>
         </Card>
       )}
 
-      {/* Waybeo Payload Template Tab */}
+      {/* Exotel Payload Template Tab */}
       {activeTab === "waybeo" && (
         <Card className="p-6 space-y-5">
           <div className="flex items-start justify-between">
             <div>
-              <h2 className="text-lg font-semibold text-slate-900">Waybeo Payload Template</h2>
+              <h2 className="text-lg font-semibold text-slate-900">Exotel Payload Template</h2>
               <p className="mt-1 text-sm text-slate-500">
-                JSON structure for Waybeo callback payload. Use same placeholders as SI template.
+                Exotel start event (event: &quot;start&quot;) with stream_sid, call_sid, account_sid, from, to, media_format. This is what Exotel sends when the stream starts. The full object can be stored in RxOne payload meta.raw_data.
               </p>
             </div>
             <Button variant="secondary" onClick={resetWaybeoTemplate} className="text-xs">
@@ -955,32 +957,25 @@ export default function ConfigurationPage() {
             </Button>
           </div>
 
-          {/* Webhook Endpoint Configuration */}
+          {/* Exotel webhook reference */}
           <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 space-y-4">
-            <div className="flex items-center justify-between">
-              <h4 className="text-sm font-semibold text-amber-800">Webhook Endpoint</h4>
-              <Button
-                variant="secondary"
-                onClick={handleTestWaybeoWebhook}
-                disabled={waybeoTestLoading || !waybeoEndpointUrl}
-                className="text-xs"
-              >
-                {waybeoTestLoading ? "Testing..." : "🧪 Test Webhook"}
-              </Button>
-            </div>
+            <h4 className="text-sm font-semibold text-amber-800">Exotel start event (incoming)</h4>
+            <p className="text-xs text-amber-700">
+              Exotel sends a start event with event, stream_sid, sequence_number and start (call_sid, account_sid, from, to, media_format). This template matches that structure; the full object can be stored in RxOne payload meta.raw_data.
+            </p>
             <div className="grid gap-4 md:grid-cols-2">
               <div>
                 <label className="block text-xs font-medium text-amber-700 mb-1">
-                  Waybeo Endpoint URL
+                  Exotel / Callback Endpoint URL
                 </label>
                 <Input
                   value={waybeoEndpointUrl}
                   onChange={(e) => setWaybeoEndpointUrl(e.target.value)}
-                  placeholder="https://pbx-uat.waybeo.com/bot-call"
+                  placeholder="https://your-server.com/exotel-callback"
                   className="text-sm"
                 />
                 <p className="mt-1 text-xs text-amber-600">
-                  POST request will be sent here after each call
+                  Optional: endpoint that receives Exotel webhook (for reference)
                 </p>
               </div>
               <div>
@@ -990,11 +985,11 @@ export default function ConfigurationPage() {
                 <Input
                   value={waybeoAuthHeader}
                   onChange={(e) => setWaybeoAuthHeader(e.target.value)}
-                  placeholder="Bearer your-waybeo-token"
+                  placeholder="Bearer your-token"
                   className="text-sm font-mono"
                 />
                 <p className="mt-1 text-xs text-amber-600">
-                  Sent as Authorization header (e.g., &quot;Bearer xxx&quot;)
+                  If Exotel sends Authorization header
                 </p>
               </div>
             </div>
@@ -1049,14 +1044,14 @@ export default function ConfigurationPage() {
             )}
           </div>
 
-          {/* Sample Payload Box */}
+          {/* Sample Payload Box - Exotel */}
           <div className="bg-teal-50 border border-teal-200 rounded-lg p-4 space-y-3">
             <div className="flex items-start justify-between">
               <div>
-                <h4 className="text-sm font-semibold text-teal-800">Paste Sample Payload</h4>
+                <h4 className="text-sm font-semibold text-teal-800">Paste Sample Exotel Payload</h4>
                 <p className="text-xs text-teal-600 mt-0.5">
-                  Paste a real or dummy Waybeo payload with sample values. The system will auto-derive the template
-                  by replacing known values with dynamic placeholders. You can update this anytime to change the format.
+                  Paste a real Exotel start event payload. The system will auto-derive the template
+                  by replacing known values with dynamic placeholders. You can update this anytime to match Exotel&apos;s format.
                 </p>
               </div>
               <Button
@@ -1072,10 +1067,10 @@ export default function ConfigurationPage() {
               value={waybeoSamplePayload}
               onChange={(e) => { setWaybeoSamplePayload(e.target.value); setWaybeoDeriveResult(null); setDeriveError(null); }}
               rows={12}
-              placeholder='Paste a sample Waybeo payload JSON here, e.g.:\n{"call_id":"abc123","agent_name":"Spotlight","duration":79,...}'
+              placeholder='Paste Exotel start event JSON, e.g.:\n{"event":"start","stream_sid":"...","start":{"call_sid":"...","from":"09556091099","to":"01143146492","media_format":{"encoding":"base64","sample_rate":"8000"}}}'
               className="font-mono text-xs leading-relaxed"
             />
-            {/* Status indicator for Waybeo sample */}
+            {/* Status indicator for Exotel sample */}
             <div className="flex items-center justify-between text-xs">
               <span className={waybeoSamplePayload.trim() ? "text-teal-600" : "text-slate-400"}>
                 {waybeoSamplePayload.trim()
@@ -1111,29 +1106,31 @@ export default function ConfigurationPage() {
           </div>
 
           <div className="bg-amber-50/50 border border-amber-100 rounded-lg p-4">
-            <h4 className="text-sm font-semibold text-amber-800 mb-2">Additional Placeholders</h4>
+            <h4 className="text-sm font-semibold text-amber-800 mb-2">Exotel start event fields</h4>
             <div className="grid grid-cols-2 md:grid-cols-3 gap-2 text-xs text-amber-700">
-              <code>{"{transcript_text}"}</code>
-              <code>{"{transcript_json}"}</code>
-              <code>{"{analytics.total_exchanges}"}</code>
-              <code>{"{analytics.user_messages}"}</code>
-              <code>{"{analytics.assistant_messages}"}</code>
-              <code>{"{waybeo_header.*}"}</code>
+              <code>event</code>
+              <code>stream_sid</code>
+              <code>sequence_number</code>
+              <code>start.call_sid</code>
+              <code>start.account_sid</code>
+              <code>start.from</code>
+              <code>start.to</code>
+              <code>start.media_format</code>
             </div>
           </div>
 
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-2">
-              Payload Template
+              Exotel Payload Template
               <span className="text-xs text-slate-400 font-normal ml-2">
-                (auto-generated from sample or manually editable)
+                (event, stream_sid, start.call_sid, start.from, start.to, start.media_format; what Exotel sends when stream starts)
               </span>
             </label>
             <Textarea
               value={waybeoPayloadTemplate}
               onChange={(e) => setWaybeoPayloadTemplate(e.target.value)}
               rows={25}
-              placeholder="Enter Waybeo payload JSON template..."
+              placeholder='{"event":"start","stream_sid":"...","sequence_number":"1","start":{"stream_sid":"...","call_sid":"...","account_sid":"rxone1","from":"09556091099","to":"01143146492","media_format":{"encoding":"base64","sample_rate":"8000","bit_rate":"128kbps"}}}'
               className="font-mono text-xs leading-relaxed"
             />
           </div>

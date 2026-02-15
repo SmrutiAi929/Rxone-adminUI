@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 
 interface ExtractedData {
   full_name?: string;
-  car_model?: string;
+  doctor_name?: string;
   email_id?: string;
   test_drive_interest?: string;
 }
@@ -42,8 +42,8 @@ function getResponseValue(responseData: ResponseDataItem[] | undefined, keyValue
  * - endDate: ISO date string
  * - outcome: COMPLETE | PARTIAL | INCOMPLETE | TRANSFERRED
  * - sentiment: POSITIVE | NEUTRAL | NEGATIVE
- * - storeCode: Filter by store code
- * - carModel: Filter by car model
+ * - hospitalCode: Filter by store code
+ * - doctorProfile: Filter by doctor
  * - testDrive: Filter by test drive interest (yes/no)
  */
 export async function GET(
@@ -58,8 +58,8 @@ export async function GET(
     const endDate = searchParams.get("endDate");
     const outcome = searchParams.get("outcome");
     const sentiment = searchParams.get("sentiment");
-    const filterStoreCode = searchParams.get("storeCode");
-    const filterCarModel = searchParams.get("carModel");
+    const filterStoreCode = searchParams.get("hospitalCode");
+    const filterDoctor = searchParams.get("doctorProfile");
     const filterTestDrive = searchParams.get("testDrive");
 
     // Build where clause for basic filters
@@ -91,7 +91,7 @@ export async function GET(
     }
 
     // For JSON field filters, we need to fetch more and filter in memory
-    const needsJsonFilter = filterStoreCode || filterCarModel || filterTestDrive;
+    const needsJsonFilter = filterStoreCode || filterDoctor || filterTestDrive;
 
     // Fetch calls - if JSON filtering needed, get more to account for filtering
     const fetchLimit = needsJsonFilter ? limit * 5 : limit;
@@ -129,15 +129,15 @@ export async function GET(
         
         // Store code filter (SI payload format: store_code at root)
         if (filterStoreCode) {
-          const storeCode = payload?.store_code?.toString() || payload?.store?.toString();
-          if (storeCode !== filterStoreCode) return false;
+          const hospitalCode = payload?.store_code?.toString() || payload?.store?.toString();
+          if (hospitalCode !== filterStoreCode) return false;
         }
         
-        // Car model filter (check SI payload response_data first, then extractedData)
-        if (filterCarModel) {
-          const carModelFromPayload = getResponseValue(payload?.response_data, "model");
-          const carModel = carModelFromPayload || extracted?.car_model;
-          if (carModel !== filterCarModel) return false;
+        // Doctor filter (check SI payload response_data first, then extractedData)
+        if (filterDoctor) {
+          const doctorProfileFromPayload = getResponseValue(payload?.response_data, "model");
+          const doctorProfile = doctorProfileFromPayload || extracted?.doctor_name;
+          if (doctorProfile !== filterDoctor) return false;
         }
         
         // Test drive filter (check SI payload response_data first, then extractedData)

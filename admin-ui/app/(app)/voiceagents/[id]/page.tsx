@@ -24,6 +24,7 @@ import {
 interface VoiceAgent {
   id: string;
   name: string;
+  slug: string;
   phoneNumber?: string;
   engine: keyof typeof ENGINE_LABELS;
   greeting: string;
@@ -184,6 +185,14 @@ export default function VoiceAgentOverviewPage() {
 
   if (!agent) return <p className="text-red-500">VoiceAgent not found</p>;
 
+  const isHealthcare = ["artemis", "rova", "artemis-demo"].includes(agent.slug);
+  const labels = {
+    model: isHealthcare ? "Doctor" : "Car Model",
+    models: isHealthcare ? "Doctor Profiles" : "Car Models",
+    interest: isHealthcare ? "Appointment Interest" : "Test Drive Interest",
+    interestShort: isHealthcare ? "Appointment" : "Test Drive",
+  };
+
   const outcomeData = analytics ? [
     { name: "Complete", value: analytics.outcomeDistribution.complete, color: OUTCOME_COLORS.complete },
     { name: "Partial", value: analytics.outcomeDistribution.partial, color: OUTCOME_COLORS.partial },
@@ -204,11 +213,10 @@ export default function VoiceAgentOverviewPage() {
                 setPeriod(p);
                 setCustomRange({ start: "", end: "" });
               }}
-              className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors ${
-                period === p && !customRange.start
-                  ? "bg-indigo-600 text-white"
-                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-              }`}
+              className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors ${period === p && !customRange.start
+                ? "bg-indigo-600 text-white"
+                : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                }`}
             >
               {p === "all" ? "All Time" : p === "today" ? "Today" : p.replace("d", " Days")}
             </button>
@@ -232,11 +240,10 @@ export default function VoiceAgentOverviewPage() {
             {customRange.start && customRange.end && (
               <button
                 onClick={() => setPeriod("custom")}
-                className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors ${
-                  period === "custom"
-                    ? "bg-indigo-600 text-white"
-                    : "bg-indigo-100 text-indigo-700 hover:bg-indigo-200"
-                }`}
+                className={`px-3 py-1.5 text-sm font-medium rounded-lg transition-colors ${period === "custom"
+                  ? "bg-indigo-600 text-white"
+                  : "bg-indigo-100 text-indigo-700 hover:bg-indigo-200"
+                  }`}
               >
                 Apply
               </button>
@@ -262,20 +269,20 @@ export default function VoiceAgentOverviewPage() {
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Car Model</label>
+            <label className="block text-xs font-medium text-slate-600 mb-1">{labels.model}</label>
             <select
               className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm min-w-[140px]"
               value={filters.carModel}
               onChange={(e) => setFilters({ ...filters, carModel: e.target.value })}
             >
-              <option value="">All Models</option>
+              <option value="">All {labels.models}</option>
               {analytics?.carModelDistribution && Object.keys(analytics.carModelDistribution).map((model) => (
                 <option key={model} value={model}>{model} ({analytics.carModelDistribution?.[model]})</option>
               ))}
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Test Drive</label>
+            <label className="block text-xs font-medium text-slate-600 mb-1">{labels.interestShort}</label>
             <select
               className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm min-w-[120px]"
               value={filters.testDrive}
@@ -472,10 +479,10 @@ export default function VoiceAgentOverviewPage() {
           <h3 className="text-sm font-semibold text-slate-900 mb-4">By Store Code</h3>
           {analytics?.storeCodeDistribution && Object.keys(analytics.storeCodeDistribution).length > 0 ? (
             <ResponsiveContainer width="100%" height={220}>
-              <BarChart 
+              <BarChart
                 data={Object.entries(analytics.storeCodeDistribution)
                   .filter(([name]) => name && name.trim() !== "")
-                  .sort(([,a], [,b]) => b - a)
+                  .sort(([, a], [, b]) => b - a)
                   .slice(0, 5)
                   .map(([name, value]) => ({ name, value }))}
                 layout="vertical"
@@ -483,10 +490,10 @@ export default function VoiceAgentOverviewPage() {
               >
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
                 <XAxis type="number" tick={{ fontSize: 11, fill: "#64748b" }} />
-                <YAxis 
-                  type="category" 
-                  dataKey="name" 
-                  tick={{ fontSize: 10, fill: "#64748b" }} 
+                <YAxis
+                  type="category"
+                  dataKey="name"
+                  tick={{ fontSize: 10, fill: "#64748b" }}
                   width={70}
                   tickLine={false}
                   axisLine={false}
@@ -504,13 +511,13 @@ export default function VoiceAgentOverviewPage() {
 
         {/* Car Model Distribution */}
         <Card className="p-6">
-          <h3 className="text-sm font-semibold text-slate-900 mb-4">By Car Model</h3>
+          <h3 className="text-sm font-semibold text-slate-900 mb-4">By {labels.model}</h3>
           {analytics?.carModelDistribution && Object.keys(analytics.carModelDistribution).length > 0 ? (
             <ResponsiveContainer width="100%" height={220}>
-              <BarChart 
+              <BarChart
                 data={Object.entries(analytics.carModelDistribution)
                   .filter(([name]) => name && name.trim() !== "" && name !== "/")
-                  .sort(([,a], [,b]) => b - a)
+                  .sort(([, a], [, b]) => b - a)
                   .slice(0, 5)
                   .map(([name, value]) => ({ name: name.length > 12 ? name.slice(0, 12) + "..." : name, value }))}
                 layout="vertical"
@@ -518,10 +525,10 @@ export default function VoiceAgentOverviewPage() {
               >
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
                 <XAxis type="number" tick={{ fontSize: 11, fill: "#64748b" }} />
-                <YAxis 
-                  type="category" 
-                  dataKey="name" 
-                  tick={{ fontSize: 10, fill: "#64748b" }} 
+                <YAxis
+                  type="category"
+                  dataKey="name"
+                  tick={{ fontSize: 10, fill: "#64748b" }}
                   width={90}
                   tickLine={false}
                   axisLine={false}
@@ -539,7 +546,7 @@ export default function VoiceAgentOverviewPage() {
 
         {/* Test Drive Distribution */}
         <Card className="p-6">
-          <h3 className="text-sm font-semibold text-slate-900 mb-4">Test Drive Interest</h3>
+          <h3 className="text-sm font-semibold text-slate-900 mb-4">{labels.interest}</h3>
           {analytics?.testDriveDistribution && (analytics.testDriveDistribution.yes > 0 || analytics.testDriveDistribution.no > 0) ? (
             <div>
               <ResponsiveContainer width="100%" height={160}>

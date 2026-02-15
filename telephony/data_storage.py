@@ -19,6 +19,9 @@ from typing import Any, Dict, List, Optional
 
 from config import Config, get_agent_dir
 
+import logging
+logger = logging.getLogger("telephony.storage")
+
 
 def consolidate_transcript(conversation: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """
@@ -147,11 +150,11 @@ class AgentDataStorage:
             with open(filepath, "w", encoding="utf-8") as f:
                 json.dump(transcript_data, f, indent=2, ensure_ascii=False)
 
-            print(f"[{call_id}] 📄 Transcript saved: {filepath} ({len(consolidated)} turns from {len(conversation)} entries)")
+            logger.info(f"[{call_id}] 📄 Transcript saved: {filepath} ({len(consolidated)} turns from {len(conversation)} entries)")
             return str(filepath)
 
         except Exception as e:
-            print(f"[{call_id}] ❌ Failed to save transcript: {e}")
+            logger.error(f"[{call_id}] ❌ Failed to save transcript: {e}")
             return None
 
     def load_transcript(self, filepath: str) -> Optional[Dict[str, Any]]:
@@ -160,7 +163,7 @@ class AgentDataStorage:
             with open(filepath, "r", encoding="utf-8") as f:
                 return json.load(f)
         except Exception as e:
-            print(f"❌ Failed to load transcript: {e}")
+            logger.error(f"❌ Failed to load transcript: {e}")
             return None
 
     def save_si_payload(
@@ -189,11 +192,11 @@ class AgentDataStorage:
             with open(filepath, "w", encoding="utf-8") as f:
                 json.dump(payload, f, indent=2, ensure_ascii=False)
 
-            print(f"[{call_id}] 📤 SI payload saved: {filepath}")
+            logger.info(f"[{call_id}] 📤 SI payload saved: {filepath}")
             return filename
 
         except Exception as e:
-            print(f"[{call_id}] ❌ Failed to save SI payload: {e}")
+            logger.error(f"[{call_id}] ❌ Failed to save SI payload: {e}")
             return None
 
     def save_waybeo_payload(
@@ -222,9 +225,9 @@ class AgentDataStorage:
             with open(filepath, "w", encoding="utf-8") as f:
                 json.dump(payload, f, indent=2, ensure_ascii=False)
 
-            print(f"[{call_id}] 📞 Waybeo payload saved: {filepath}")
+            logger.info(f"[{call_id}] 📞 Waybeo payload saved: {filepath}")
             return filename
 
         except Exception as e:
-            print(f"[{call_id}] ❌ Failed to save Waybeo payload: {e}")
+            logger.error(f"[{call_id}] ❌ Failed to save Waybeo payload: {e}")
             return None

@@ -11,9 +11,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from typing import Any, Dict, Optional
 
 from config import Config
+
+logger = logging.getLogger("telephony.admin")
 
 
 def normalize_auth_header(auth_header: str) -> str:
@@ -260,10 +263,10 @@ class AdminClient:
                 with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                     response_body = resp.read().decode("utf-8")
                     if resp.status in (200, 201, 202):
-                        print(f"[{call_id}] ✅ {webhook_name} webhook delivered: {resp.status}")
+                        logger.info(f"[{call_id}] ✅ {webhook_name} webhook delivered: {resp.status}")
                         return {"success": True, "status_code": resp.status, "response_body": response_body}
                     else:
-                        print(f"[{call_id}] ⚠️ {webhook_name} webhook returned: {resp.status}")
+                        logger.warning(f"[{call_id}] ⚠️ {webhook_name} webhook returned: {resp.status}")
                         return {"success": False, "status_code": resp.status, "response_body": response_body}
                         
             except urllib.error.HTTPError as e:
@@ -272,15 +275,15 @@ class AdminClient:
                     error_body = e.read().decode("utf-8")[:500]
                 except:
                     pass
-                print(f"[{call_id}] ❌ {webhook_name} webhook HTTP error: {e.code} {e.reason}")
+                logger.error(f"[{call_id}] ❌ {webhook_name} webhook HTTP error: {e.code} {e.reason}")
                 if error_body:
-                    print(f"[{call_id}]    Response: {error_body[:200]}")
+                    logger.error(f"[{call_id}]    Response: {error_body[:200]}")
                 return {"success": False, "status_code": e.code, "response_body": error_body or f"{e.code} {e.reason}"}
             except urllib.error.URLError as e:
-                print(f"[{call_id}] ❌ {webhook_name} webhook connection error: {e.reason}")
+                logger.error(f"[{call_id}] ❌ {webhook_name} webhook connection error: {e.reason}")
                 return {"success": False, "status_code": 0, "response_body": f"Connection error: {e.reason}"}
             except Exception as e:
-                print(f"[{call_id}] ❌ {webhook_name} webhook error: {e}")
+                logger.error(f"[{call_id}] ❌ {webhook_name} webhook error: {e}")
                 return {"success": False, "status_code": 0, "response_body": f"Error: {e}"}
         
         # Run sync request in thread pool to not block event loop
@@ -293,6 +296,7 @@ class AdminClient:
         endpoint_url: str,
         auth_header: Optional[str],
         call_id: str,
+        webhook_name: str = "SI",
     ) -> Dict[str, Any]:
         """
         Push SI payload to configured Single Interface endpoint.
@@ -311,7 +315,7 @@ class AdminClient:
             endpoint_url=endpoint_url,
             auth_header=auth_header,
             call_id=call_id,
-            webhook_name="SI",
+            webhook_name=webhook_name,
         )
 
     async def push_to_waybeo_webhook(

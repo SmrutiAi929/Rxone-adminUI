@@ -2,8 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { createVoiceAgentSchema } from "@/lib/validation";
 
+// RxOne: hide demo/legacy auto agents (Kia, Skoda, Tata, Kia v1) from the UI list
+const HIDDEN_AGENT_SLUGS = ["kia-v1", "spotlight", "skoda", "tata"];
+
 export async function GET() {
   const voiceAgents = await prisma.voiceAgent.findMany({
+    where: { slug: { notIn: HIDDEN_AGENT_SLUGS } },
     orderBy: { createdAt: "desc" },
     include: {
       _count: { select: { sessions: true, feedback: true, guardrails: true } },

@@ -301,3 +301,217 @@ class SIPayloadBuilder:
             payload["transcript"] = conversation
 
         return payload
+
+
+class RxOnePayloadBuilder:
+    """Builds RxOne healthcare interaction payloads."""
+
+    def __init__(
+        self,
+        user_id: str,
+        agent_id: str,
+        call_id: str,
+        phone: str,
+        hos_id: str = "",
+    ):
+        self.user_id = user_id
+        self.agent_id = agent_id
+        self.call_id = call_id
+        self.phone = phone
+        self.hos_id = hos_id
+        self.customer_name = "RxOne"
+
+    def extract_appointment_details(self, transcript_segments: List[Dict[str, str]]) -> Dict[str, Any]:
+        """
+        Extract appointment details from transcript using regex fallback.
+        This mirrors the logic in Artemis main.py.
+        """
+        full_text = " ".join([seg.get("text", "") for seg in transcript_segments]).lower()
+        
+        # 1. Extract Patient Name
+        patient_name = ""
+        name_patterns = [
+            r"(?:for|patient|patient name is|name is)\s+([A-Za-z]+(?:\s+[A-Za-z]+)?)",
+            r"(?:patient|booking for|naam)\s*[:\-\s]\s*([A-Za-z]+(?:\s+[A-Za-z]+)?)",
+        ]
+        for p in name_patterns:
+            match = re.search(p, full_text)
+            if match:
+                patient_name = match.group(1).strip().title()
+                break
+
+        # 2. Extract Age (Look for 1-3 digit numbers followed by 'years' or 'age')
+        age = None
+        age_match = re.search(r"(\d{1,3})\s*(?:years|yr|age|saal)", full_text)
+        if age_match:
+            try:
+                age = float(age_match.group(1))
+            except:
+                pass
+
+        # 3. Extract Gender
+        gender = None
+        if re.search(r"\b(?:male|man|gentleman|ladka|purush)\b", full_text):
+            gender = "male"
+        elif re.search(r"\b(?:female|woman|lady|ladki|mahila)\b", full_text):
+            gender = "female"
+
+        # 4. Extract Date (YYYY-MM-DD)
+        # Simplified: Look for month names and days
+        appt_date = ""
+        date_match = re.search(r"(\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)", full_text)
+        if date_match:
+            appt_date = date_match.group(1).strip()
+
+        # 5. Extract Time (HH:MM)
+        appt_time = ""
+        time_match = re.search(r"(\d{1,2}(?::\d{2})?\s*(?:am|pm|o'clock))", full_text)
+        if time_match:
+            appt_time = time_match.group(1).strip()
+
+        return {
+            "patient_name": patient_name,
+            "age": age,
+            "gender": gender,
+            "doc_id": "",
+            "hos_id": self.hos_id,
+            "doctor": None, # Complex to extract via regex
+            "appointment_date": appt_date,
+            "appointment_time": appt_time,
+            "additional_notes": ""
+        }
+
+    def extract_response_data(
+        self,
+        conversation: List[Dict[str, Any]],
+    ) -> List[Dict[str, Any]]:
+        """
+        Extract key response data for compatibility with SI interface.
+        """
+        details = self.extract_appointment_details(conversation)
+        
+        # Map healthcare fields to SI response_data format
+        # This allows main.py fallback logic to work
+        mapping = [
+            ("patient_name", "name", "Patient Name"),
+            ("age", "age", "Age"),
+            ("gender", "gender", "Gender"),
+            ("appointment_date", "date", "Appointment Date"),
+            ("appointment_time", "time", "Appointment Time"),
+        ]
+        
+        response_data = []
+        for raw_key, si_key, label in mapping:
+            val = details.get(raw_key)
+            str_val = str(val).strip() if val is not None else ""
+            response_data.append({
+                "key_label": label,
+                "key_value": si_key,
+                "key_response": str_val or " ",
+                "attempts": 1 if str_val else 0,
+                "attempts_details": [],
+                "remarks": "verified" if str_val else "not_captured",
+            })
+        return response_data
+
+    @staticmethod
+    def build_extracted_map(
+        response_data: List[Dict[str, Any]],
+    ) -> Dict[str, Optional[str]]:
+        """Build a simple key->value map from response_data items."""
+        extracted: Dict[str, Optional[str]] = {}
+        for item in response_data:
+            key = item.get("key_value")
+            if not key:
+                continue
+            raw_value = (item.get("key_response") or "").strip()
+            extracted[key] = raw_value or None
+        return extracted
+
+    def determine_completion_status(
+        self,
+        response_data: List[Dict[str, Any]],
+    ) -> str:
+        """Determine completion status based on captured data."""
+        # For healthcare, we mainly care about name and date/time
+        critical_keys = ["name", "date"]
+        captured_critical = 0
+        total_critical = 0
+        
+        for item in response_data:
+            if item.get("key_value") in critical_keys:
+                total_critical += 1
+                if item.get("remarks") == "verified":
+                    captured_critical += 1
+        
+        if captured_critical == 0:
+            return "incomplete"
+        if captured_critical == total_critical:
+            return "complete"
+        return "partial"
+
+    def build_payload(
+        self,
+        transcript_segments: List[Dict[str, str]],
+        summary: str = "",
+        call_start_time: Optional[datetime] = None,
+        call_end_time: Optional[datetime] = None,
+        captured_booking: Optional[Dict[str, Any]] = None,
+        language: str = "hi-IN",
+        raw_data: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """Build the full RxOne payload."""
+        
+        now = datetime.now()
+        start = call_start_time or now
+        end = call_end_time or now
+        duration = int((end - start).total_seconds())
+
+        # Determine purpose and outcome
+        full_transcript = " ".join([seg.get("text", "") for seg in transcript_segments]).lower()
+        
+        call_purpose = "general_inquiry"
+        if captured_booking or "appointment" in full_transcript or "booking" in full_transcript:
+            call_purpose = "appointment_booking"
+
+        call_outcome = "successful"
+        if duration < 20: # Short calls might be abandoned
+            call_outcome = "abandoned"
+
+        # Booking details (Tool Call vs Regex Fallback)
+        if captured_booking:
+            booking_details = captured_booking
+        else:
+            booking_details = self.extract_appointment_details(transcript_segments)
+
+        payload = {
+            "user_id": self.user_id,
+            "agent_id": self.agent_id,
+            "call_sid": self.call_id,
+            "caller_name": booking_details.get("patient_name") or "User",
+            "phone": self.phone,
+            "email": None,
+            "interaction_type": "call",
+            "call_direction": "inbound",
+            "call_purpose": call_purpose,
+            "call_disposition": "completed",
+            "call_outcome": call_outcome,
+            "callback_required": False,
+            "callback_date": None,
+            "callback_time": None,
+            "call_start_time": start.isoformat(),
+            "call_end_time": end.isoformat(),
+            "call_duration_seconds": duration,
+            "transcript": {
+                "summary": summary,
+                "segments": transcript_segments
+            },
+            "appointment_booking_details": booking_details,
+            "meta": {
+                "channel": "voice_ai",
+                "source": "rxone_telephony",
+                "language": language,
+                "raw_data": raw_data
+            }
+        }
+        return payload

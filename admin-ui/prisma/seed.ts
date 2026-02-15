@@ -1,25 +1,27 @@
 import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import * as fs from "fs";
+import * as path from "path";
 
 const prisma = new PrismaClient();
 
 // User credentials with customer branding
 const USERS = [
   {
-    username: "SIAdmin",
+    username: "admin",
     password: "OneView01!",
-    name: "SI Admin",
-    email: "admin@singleinterface.com",
+    name: "Admin User",
+    email: "info@pragyaa.ai",
     role: "ADMIN" as const,
-    customerSlug: "singleinterface",  // Maps to /logos/singleinterface.png
+    customerSlug: "rxone",
   },
   {
-    username: "SingleInterface",
+    username: "user",
     password: "VoiceAgent01!",
-    name: "Single Interface User",
-    email: "user@singleinterface.com",
+    name: "RxOne User",
+    email: "user@pragyaa.ai",
     role: "USER" as const,
-    customerSlug: "singleinterface",  // Maps to /logos/singleinterface.png
+    customerSlug: "rxone",
   },
 ];
 
@@ -603,6 +605,136 @@ async function main() {
   console.log("Upserted Skoda VoiceAgent:", skoda.id, "(slug: skoda, TEST)");
   console.log("  → Data: /data/skoda/ (Gemini Live)");
 
+  // Load full instructions from telephony prompt files for GIVA, GSDM, Artemis Demo
+  const telephonyDir = path.join(process.cwd(), "..", "telephony");
+  const readPromptFile = (filename: string, fallback: string): string => {
+    const filePath = path.join(telephonyDir, filename);
+    try {
+      if (fs.existsSync(filePath)) {
+        return fs.readFileSync(filePath, "utf8").trim();
+      }
+    } catch (e) {
+      console.warn(`  ⚠️ Could not read ${filename}:`, (e as Error).message);
+    }
+    return fallback;
+  };
+  const GIVA_INSTRUCTIONS = readPromptFile("giva_prompt.txt", "Healthcare maternity and schemes assistant.");
+  const GSDM_INSTRUCTIONS = readPromptFile("gsdm_prompt.txt", "GSDM Saarthi skill programs assistant.");
+  const ARTEMIS_DEMO_INSTRUCTIONS = readPromptFile("artemis_demo_prompt.txt", "Healthcare doctor info demo.");
+
+  // RxOne user_id (same for all); agent_id per agent for payload
+  const RXONE_USER_ID = "bf340db3-512a-456f-be1f-d1dbd3ca93a6";
+  const RXONE_AGENT_IDS: Record<string, string> = {
+    "artemis-demo": "6978b2ea64b7d02ee9042b25",
+    gsdm: "698061fa7456e9a4551f2672",
+    giva: "698061a87456e9a4551f2671",
+    rova: "695e0dec8bcbc0b66a17aa46",
+  };
+
+  // GIVA, Artemis, Rova, GSDM, Artemis Demo (healthcare / demo agents)
+  const giva = await prisma.voiceAgent.upsert({
+    where: { slug: "giva" },
+    update: { systemInstructions: GIVA_INSTRUCTIONS, rxoneUserId: RXONE_USER_ID, rxoneAgentId: RXONE_AGENT_IDS.giva },
+    create: {
+      name: "GIVA",
+      slug: "giva",
+      phoneNumber: "",
+      engine: "PRIMARY",
+      greeting: "Hello! GIVA here. How can I help you today?",
+      accent: "INDIAN",
+      language: "HINDI",
+      voiceName: "ANANYA",
+      isActive: true,
+      isLive: false,
+      systemInstructions: GIVA_INSTRUCTIONS,
+      rxoneUserId: RXONE_USER_ID,
+      rxoneAgentId: RXONE_AGENT_IDS.giva,
+    },
+  });
+  console.log("Upserted GIVA VoiceAgent:", giva.id, GIVA_INSTRUCTIONS.length > 100 ? "(full instructions from giva_prompt.txt)" : "(fallback)");
+
+  const artemis = await prisma.voiceAgent.upsert({
+    where: { slug: "artemis" },
+    update: { systemInstructions: "Healthcare doctor booking assistant." },
+    create: {
+      name: "Artemis",
+      slug: "artemis",
+      phoneNumber: "",
+      engine: "PRIMARY",
+      greeting: "Hello! Artemis here. How can I help you?",
+      accent: "INDIAN",
+      language: "HINDI",
+      voiceName: "ANANYA",
+      isActive: true,
+      isLive: false,
+      systemInstructions: "Healthcare doctor booking assistant.",
+    },
+  });
+  console.log("Upserted Artemis VoiceAgent:", artemis.id);
+
+  const rova = await prisma.voiceAgent.upsert({
+    where: { slug: "rova" },
+    update: { systemInstructions: "Healthcare assistant.", rxoneUserId: RXONE_USER_ID, rxoneAgentId: RXONE_AGENT_IDS.rova },
+    create: {
+      name: "Rova",
+      slug: "rova",
+      phoneNumber: "",
+      engine: "PRIMARY",
+      greeting: "Hello! Rova here.",
+      accent: "INDIAN",
+      language: "HINDI",
+      voiceName: "ANANYA",
+      isActive: true,
+      isLive: false,
+      systemInstructions: "Healthcare assistant.",
+      rxoneUserId: RXONE_USER_ID,
+      rxoneAgentId: RXONE_AGENT_IDS.rova,
+    },
+  });
+  console.log("Upserted Rova VoiceAgent:", rova.id);
+
+  const gsdm = await prisma.voiceAgent.upsert({
+    where: { slug: "gsdm" },
+    update: { systemInstructions: GSDM_INSTRUCTIONS, rxoneUserId: RXONE_USER_ID, rxoneAgentId: RXONE_AGENT_IDS.gsdm },
+    create: {
+      name: "GSDM (Saarthi)",
+      slug: "gsdm",
+      phoneNumber: "",
+      engine: "PRIMARY",
+      greeting: "Namaste! GSDM Saarthi. How can I help?",
+      accent: "INDIAN",
+      language: "HINDI",
+      voiceName: "ANANYA",
+      isActive: true,
+      isLive: false,
+      systemInstructions: GSDM_INSTRUCTIONS,
+      rxoneUserId: RXONE_USER_ID,
+      rxoneAgentId: RXONE_AGENT_IDS.gsdm,
+    },
+  });
+  console.log("Upserted GSDM VoiceAgent:", gsdm.id, GSDM_INSTRUCTIONS.length > 100 ? "(full instructions from gsdm_prompt.txt)" : "(fallback)");
+
+  const artemisDemo = await prisma.voiceAgent.upsert({
+    where: { slug: "artemis-demo" },
+    update: { systemInstructions: ARTEMIS_DEMO_INSTRUCTIONS, rxoneUserId: RXONE_USER_ID, rxoneAgentId: RXONE_AGENT_IDS["artemis-demo"] },
+    create: {
+      name: "Artemis Demo",
+      slug: "artemis-demo",
+      phoneNumber: "",
+      engine: "PRIMARY",
+      greeting: "Hello! Artemis Demo. Ask about doctors.",
+      accent: "INDIAN",
+      language: "HINDI",
+      voiceName: "ANANYA",
+      isActive: true,
+      isLive: false,
+      systemInstructions: ARTEMIS_DEMO_INSTRUCTIONS,
+      rxoneUserId: RXONE_USER_ID,
+      rxoneAgentId: RXONE_AGENT_IDS["artemis-demo"],
+    },
+  });
+  console.log("Upserted Artemis Demo VoiceAgent:", artemisDemo.id, ARTEMIS_DEMO_INSTRUCTIONS.length > 100 ? "(full instructions from artemis_demo_prompt.txt)" : "(fallback)");
+
   // Add call flow for Kia v1 if it doesn't exist
   const existingCallFlowV1 = await prisma.callFlow.findUnique({
     where: { voiceAgentId: kiaV1.id },
@@ -733,11 +865,11 @@ async function main() {
       where: {
         voiceAgentId_vmn: { voiceAgentId: kiaV2.id, vmn },
       },
-      update: { storeCode },
+      update: { hospitalCode: storeCode },
       create: {
         voiceAgentId: kiaV2.id,
         vmn,
-        storeCode,
+        hospitalCode: storeCode,
         effectiveFrom: new Date(),
       },
     });
@@ -747,7 +879,7 @@ async function main() {
   // Seed Car Models for Kia v2 (spotlight)
   const KIA_CAR_MODELS = [
     {
-      modelName: "NEW SELTOS",
+      doctorName: "NEW SELTOS",
       pronunciation: "NEW SELL-toss",
       phonetic: "/njuː ˈsɛltɒs/",
       vehicleType: "Mid-SUV",
@@ -759,7 +891,7 @@ async function main() {
 5. Audio: Bose Premium Sound System with 8 Speakers.`,
     },
     {
-      modelName: "SYROS",
+      doctorName: "SYROS",
       pronunciation: "SIGH-ross",
       phonetic: "/ˈsaɪrɒs/",
       vehicleType: "New Age SUV",
@@ -771,7 +903,7 @@ async function main() {
 5. Comfort: Dual Pane Panoramic Sunroof & Smart Air Purifier.`,
     },
     {
-      modelName: "SELTOS",
+      doctorName: "SELTOS",
       pronunciation: "SELL-toss",
       phonetic: "/ˈsɛltɒs/",
       vehicleType: "Mid-SUV",
@@ -783,7 +915,7 @@ async function main() {
 5. Comfort: Front Ventilated Seats with 8-way Power Driver's Seat.`,
     },
     {
-      modelName: "CARENS CLAVIS",
+      doctorName: "CARENS CLAVIS",
       pronunciation: "KAH-renz KLAH-viss",
       phonetic: "/ˈkɑːrɛnz ˈklɑːvɪs/",
       vehicleType: "Premium MPV",
@@ -795,7 +927,7 @@ async function main() {
 5. Convenience: Infotainment/Climate Switchable Controller.`,
     },
     {
-      modelName: "SONET",
+      doctorName: "SONET",
       pronunciation: "SAW-net",
       phonetic: "/ˈsɒnɪt/",
       vehicleType: "Compact SUV",
@@ -807,7 +939,7 @@ async function main() {
 5. Look: Crown Jewel LED Headlamps with Star Map DRLs.`,
     },
     {
-      modelName: "CARENS CLAVIS EV",
+      doctorName: "CARENS CLAVIS EV",
       pronunciation: "KAH-renz KLAH-viss EE-VEE",
       phonetic: "/ˈkɑːrɛnz ˈklɑːvɪs iː viː/",
       vehicleType: "Electric MPV",
@@ -819,7 +951,7 @@ async function main() {
 5. Safety: ADAS Level 2 & 18 standard safety features.`,
     },
     {
-      modelName: "CARENS",
+      doctorName: "CARENS",
       pronunciation: "KAH-renz",
       phonetic: "/ˈkɑːrɛnz/",
       vehicleType: "Family MPV",
@@ -831,7 +963,7 @@ async function main() {
 5. Ambiance: 64-Color Ambient Lighting.`,
     },
     {
-      modelName: "EV6",
+      doctorName: "EV6",
       pronunciation: "EE-VEE-SIX",
       phonetic: "/iː viː sɪks/",
       vehicleType: "Premium Electric SUV",
@@ -843,7 +975,7 @@ async function main() {
 5. Sound: Meridian Premium Sound System (14 speakers).`,
     },
     {
-      modelName: "EV9",
+      doctorName: "EV9",
       pronunciation: "EE-VEE-NINE",
       phonetic: "/iː viː naɪn/",
       vehicleType: "Premium Electric SUV",
@@ -855,7 +987,7 @@ async function main() {
 5. Look: Digital Pattern Lighting Grille.`,
     },
     {
-      modelName: "CARNIVAL",
+      doctorName: "CARNIVAL",
       pronunciation: "KAR-ni-vuhl",
       phonetic: "/ˈkɑːrnɪvəl/",
       vehicleType: "Premium MPV",
@@ -870,9 +1002,9 @@ async function main() {
 
   console.log("\n🚗 Seeding Car Models for Kia v2...");
   for (const model of KIA_CAR_MODELS) {
-    await prisma.carModel.upsert({
+    await prisma.doctorProfile.upsert({
       where: {
-        voiceAgentId_modelName: { voiceAgentId: kiaV2.id, modelName: model.modelName },
+        voiceAgentId_doctorName: { voiceAgentId: kiaV2.id, doctorName: model.doctorName },
       },
       update: {
         pronunciation: model.pronunciation,
@@ -884,7 +1016,7 @@ async function main() {
       },
       create: {
         voiceAgentId: kiaV2.id,
-        modelName: model.modelName,
+        doctorName: model.doctorName,
         pronunciation: model.pronunciation,
         phonetic: model.phonetic,
         vehicleType: model.vehicleType,
@@ -895,6 +1027,161 @@ async function main() {
     });
   }
   console.log(`  ✅ ${KIA_CAR_MODELS.length} car models seeded for spotlight`);
+
+  // Doctors from doctors_data.json for Artemis Demo
+  const doctorsDataPath = path.join(process.cwd(), "..", "telephony", "doctors_data.json");
+  if (fs.existsSync(doctorsDataPath)) {
+    const doctorsData = JSON.parse(fs.readFileSync(doctorsDataPath, "utf8")) as Record<string, Array<{
+      consultant_name: string;
+      designation?: string;
+      fee?: string;
+      timing?: Array<{ time: string; days: string }>;
+      panel_timing?: string;
+      coordinator_name?: string;
+      coordinator_contact?: string;
+      echs_cghs?: string;
+      appointment_given_by?: string;
+      notes?: string;
+      max_appointments_or_restrictions?: string;
+      restrictions?: string;
+    }>>;
+    let doctorCount = 0;
+    for (const [deptName, doctors] of Object.entries(doctorsData)) {
+      for (const doctor of doctors) {
+        const timingArr = Array.isArray(doctor.timing) ? doctor.timing : [];
+        await prisma.doctorProfile.upsert({
+          where: {
+            voiceAgentId_doctorName: { voiceAgentId: artemisDemo.id, doctorName: doctor.consultant_name },
+          },
+          update: {
+            department: deptName,
+            fee: doctor.fee ?? null,
+            timing: timingArr.length ? timingArr : null,
+            panelTiming: doctor.panel_timing ?? null,
+            coordinatorName: doctor.coordinator_name ?? null,
+            coordinatorContact: doctor.coordinator_contact ?? null,
+            echsCghs: doctor.echs_cghs ?? null,
+            appointmentGivenBy: doctor.appointment_given_by ?? null,
+            notes: doctor.notes ?? null,
+            maxAppointmentsOrRestrictions: doctor.max_appointments_or_restrictions ?? null,
+            keyFeatures: doctor.restrictions ?? null,
+            vehicleType: doctor.designation ?? null,
+            isActive: true,
+          },
+          create: {
+            voiceAgentId: artemisDemo.id,
+            doctorName: doctor.consultant_name,
+            department: deptName,
+            fee: doctor.fee ?? null,
+            timing: timingArr.length ? timingArr : null,
+            panelTiming: doctor.panel_timing ?? null,
+            coordinatorName: doctor.coordinator_name ?? null,
+            coordinatorContact: doctor.coordinator_contact ?? null,
+            echsCghs: doctor.echs_cghs ?? null,
+            appointmentGivenBy: doctor.appointment_given_by ?? null,
+            notes: doctor.notes ?? null,
+            maxAppointmentsOrRestrictions: doctor.max_appointments_or_restrictions ?? null,
+            keyFeatures: doctor.restrictions ?? null,
+            vehicleType: doctor.designation ?? null,
+            isActive: true,
+          },
+        });
+        doctorCount++;
+      }
+    }
+    console.log(`  ✅ ${doctorCount} doctors seeded for artemis-demo`);
+  } else {
+    console.log("  ⚠️ doctors_data.json not found, skipping doctor seeding");
+  }
+
+  // Maternity schemes for GIVA (minimal)
+  const MATERNITY_SCHEMES = [
+    { schemeName: "Pradhan Mantri Matru Vandana Yojana (PMMVY)", benefit: "Cash benefit for first living child.", eligibility: "Pregnant women and lactating mothers.", displayOrder: 0 },
+    { schemeName: "Janani Suraksha Yojana (JSY)", benefit: "Cash assistance for institutional delivery.", eligibility: "Women delivering in government or empanelled facilities.", displayOrder: 1 },
+  ];
+  for (const s of MATERNITY_SCHEMES) {
+    await prisma.maternityScheme.upsert({
+      where: { voiceAgentId_schemeName: { voiceAgentId: giva.id, schemeName: s.schemeName } },
+      update: { benefit: s.benefit, eligibility: s.eligibility, displayOrder: s.displayOrder, isActive: true },
+      create: { voiceAgentId: giva.id, schemeName: s.schemeName, benefit: s.benefit, eligibility: s.eligibility, displayOrder: s.displayOrder, isActive: true },
+    });
+  }
+  console.log(`  ✅ ${MATERNITY_SCHEMES.length} maternity schemes seeded for GIVA`);
+
+  // Skill programs for GSDM (from telephony/skills.py – PMKVY, JSS, NAPS, ITI/CTS, SANKALP)
+  const SKILL_PROGRAMS = [
+    {
+      programName: "Pradhan Mantri Kaushal Vikas Yojana (PMKVY – State component via GSDM)",
+      shortName: "PMKVY",
+      description: "Short term training (STT) and Recognition of Prior Learning (RPL) for youth across trades such as retail, IT, construction, automotive, implemented through empanelled training partners in Gujarat.",
+      benefits: "Free training for scheme seats; assessment and certification; placement support after course completion.",
+      eligibility: "Minimum age usually 18+; basic education as per trade NSQF level; Aadhaar linked bank account for stipend/benefits.",
+      howToApply: "Visit Gujarat Skill Development Mission / skills portal and Skill India Portal for PMKVY openings in Gujarat. Online application via state portal – choose course and centre, submit details digitally. After registration: counselling, document verification, batch allocation by training centre.",
+      displayOrder: 0,
+    },
+    {
+      programName: "Jan Shikshan Sansthan (JSS) centres in Gujarat",
+      shortName: "JSS",
+      description: "Community-based vocational training for non-literates, neo-literates and school dropouts (15–45 years), with priority for women, SC/ST/OBC and minorities in rural and low-income urban areas.",
+      benefits: "Short livelihood-oriented courses (tailoring, beauty culture, local trades); free or very low cost; focused on employability and self-employment.",
+      eligibility: "Age 15–45 years; non-literates, neo-literates, school dropouts; priority: women, SC/ST/OBC, minorities.",
+      howToApply: "Check Skill India Portal for JSS openings in Gujarat by location and trade. Contact nearest JSS centre or district skill/education office for enrolment.",
+      displayOrder: 1,
+    },
+    {
+      programName: "National Apprenticeship Promotion Scheme (NAPS) routed through state/industry",
+      shortName: "NAPS",
+      description: "On-the-job training in industries with partial stipend support, combining basic training and practical shop-floor experience. Helps ITI/PMKVY pass outs get work experience with apprenticeship contract and certification.",
+      benefits: "Monthly stipend (employer + scheme); formal apprenticeship certificate after completion; work experience.",
+      eligibility: "Youth who have completed ITI or short term training (PMKVY); as per employer and trade requirements.",
+      howToApply: "Register on the Apprenticeship portal and apply for NAPS vacancies in Gujarat industries. Apprentices get stipend and certificate after successful completion.",
+      displayOrder: 2,
+    },
+    {
+      programName: "Craftsmen Training Scheme (CTS) through Government & Private ITIs",
+      shortName: "ITI / CTS",
+      description: "Long-term ITI trades (1–2 years) in sectors like electrician, fitter, welder, COPA, etc., providing structured vocational education for skilled workforce and self-employment. GSDM coordinates state skill programs.",
+      benefits: "Structured vocational education (1–2 years); National Trade Certificate; pathway to employment or self-employment.",
+      eligibility: "As per ITI admission norms (typically Class 8/10 pass for different trades); state domicile and age as per trade.",
+      howToApply: "Visit GSDM / skills portal and Directorate of Employment & Training for ITI admissions and notifications. State portal for course and centre; submit application as per admission schedule.",
+      displayOrder: 3,
+    },
+    {
+      programName: "Project SANKALP / Industry-led centres (State initiatives)",
+      shortName: "SANKALP / Kaushalya",
+      description: "Industry-partnered, demand-driven training centres 'by the industry, for the industry, in the industry,' with curriculum and assessments designed with employers. Partners report progress to GSDM.",
+      benefits: "Demand-driven curriculum; training in industry environment; better placement and employability outcomes.",
+      eligibility: "As per centre and trade (often aligned with PMKVY/ITI); age and education as per programme.",
+      howToApply: "Check GSDM and state skill portal for SANKALP/Kaushalya notifications. Enrol through designated centres; document verification and batch allocation by training centre.",
+      displayOrder: 4,
+    },
+  ];
+  for (const p of SKILL_PROGRAMS) {
+    await prisma.skillProgram.upsert({
+      where: { voiceAgentId_programName: { voiceAgentId: gsdm.id, programName: p.programName } },
+      update: {
+        shortName: p.shortName,
+        description: p.description,
+        benefits: p.benefits,
+        eligibility: p.eligibility,
+        howToApply: p.howToApply,
+        displayOrder: p.displayOrder,
+        isActive: true,
+      },
+      create: {
+        voiceAgentId: gsdm.id,
+        programName: p.programName,
+        shortName: p.shortName,
+        description: p.description,
+        benefits: p.benefits,
+        eligibility: p.eligibility,
+        howToApply: p.howToApply,
+        displayOrder: p.displayOrder,
+        isActive: true,
+      },
+    });
+  }
+  console.log(`  ✅ ${SKILL_PROGRAMS.length} skill programs seeded for GSDM`);
 
   // Create/update user accounts
   console.log("\n📝 Creating user accounts...");

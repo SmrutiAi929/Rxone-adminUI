@@ -44,7 +44,7 @@ export async function POST(
       data: {
         voiceAgentId: params.id,
         vmn,
-        storeCode: data.storeCode,
+        hospitalCode: data.hospitalCode,
         effectiveFrom: new Date(),
       },
     });

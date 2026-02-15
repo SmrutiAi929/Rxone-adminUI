@@ -6,12 +6,14 @@ import { usePathname, useParams } from "next/navigation";
 import { ReactNode } from "react";
 import { useSession } from "next-auth/react";
 
-// All available tabs
+// All available tabs (healthcare tabs shown only for the relevant agent slug)
 const allTabs = [
   { segment: "", label: "Overview", roles: ["ADMIN", "USER"] },
   { segment: "/calls", label: "Calls", roles: ["ADMIN", "USER"] },
   { segment: "/instructions", label: "Configuration", roles: ["ADMIN"] },
-  { segment: "/car-models", label: "Car Models", roles: ["ADMIN"] },
+  { segment: "/doctor-profiles", label: "Doctor Profiles", roles: ["ADMIN"], slugOnly: ["artemis-demo", "artemis"] },
+  { segment: "/maternity-schemes", label: "Maternity Schemes", roles: ["ADMIN"], slugOnly: ["giva"] },
+  { segment: "/skill-programs", label: "Skill Programs", roles: ["ADMIN"], slugOnly: ["gsdm"] },
   { segment: "/callflow", label: "Call Flow", roles: ["ADMIN"] },
   { segment: "/guardrails", label: "Guardrails", roles: ["ADMIN"] },
   { segment: "/voice", label: "Voice", roles: ["ADMIN"] },
@@ -22,20 +24,35 @@ const allTabs = [
 
 export default function VoiceAgentLayout({ children }: { children: ReactNode }) {
   const [mounted, setMounted] = useState(false);
+  const [agentSlug, setAgentSlug] = useState<string | null>(null);
   const pathname = usePathname();
   const params = useParams();
-  const base = `/voiceagents/${params.id}`;
+  const id = params?.id as string;
+  const base = `/voiceagents/${id}`;
   const { data: session } = useSession();
-  
+
   useEffect(() => {
     setMounted(true);
   }, []);
-  
-  // Get user role - use USER as default on server to ensure consistent hydration
+
+  useEffect(() => {
+    if (!id) return;
+    fetch(`/api/voiceagents/${id}`)
+      .then((r) => r.ok ? r.json() : null)
+      .then((data: { slug?: string } | null) => {
+        if (data?.slug) setAgentSlug(data.slug);
+      })
+      .catch(() => setAgentSlug(null));
+  }, [id]);
+
   const userRole = mounted ? (session?.user?.role || "USER") : "USER";
-  
-  // Filter tabs based on user role
-  const tabs = allTabs.filter((tab) => tab.roles.includes(userRole));
+
+  const tabs = allTabs.filter((tab) => {
+    if (!tab.roles.includes(userRole)) return false;
+    const slugOnly = (tab as { slugOnly?: string[] }).slugOnly;
+    if (!slugOnly) return true;
+    return agentSlug != null && slugOnly.includes(agentSlug);
+  });
 
   return (
     <div className="space-y-6">

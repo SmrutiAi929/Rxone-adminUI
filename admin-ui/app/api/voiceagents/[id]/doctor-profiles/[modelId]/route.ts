@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 
-const updateCarModelSchema = z.object({
-  modelName: z.string().min(1).max(50).optional(),
+const updateDoctorSchema = z.object({
+  doctorName: z.string().min(1).max(200).optional(),
   pronunciation: z.string().max(100).nullish(),
   phonetic: z.string().max(100).nullish(),
   vehicleType: z.string().max(100).nullish(),
@@ -13,8 +13,8 @@ const updateCarModelSchema = z.object({
 });
 
 /**
- * PATCH /api/voiceagents/[id]/car-models/[modelId]
- * Update an existing car model
+ * PATCH /api/voiceagents/[id]/doctor-profiles/[modelId]
+ * Update an existing doctor profile
  */
 export async function PATCH(
   req: NextRequest,
@@ -22,10 +22,10 @@ export async function PATCH(
 ) {
   try {
     const body = await req.json();
-    const data = updateCarModelSchema.parse(body);
+    const data = updateDoctorSchema.parse(body);
 
     const updateData: Record<string, unknown> = {};
-    if (data.modelName !== undefined) updateData.modelName = data.modelName.toUpperCase().trim();
+    if (data.doctorName !== undefined) updateData.doctorName = data.doctorName.trim();
     if (data.pronunciation !== undefined) updateData.pronunciation = data.pronunciation || null;
     if (data.phonetic !== undefined) updateData.phonetic = data.phonetic || null;
     if (data.vehicleType !== undefined) updateData.vehicleType = data.vehicleType || null;
@@ -33,7 +33,7 @@ export async function PATCH(
     if (data.displayOrder !== undefined) updateData.displayOrder = data.displayOrder;
     if (data.isActive !== undefined) updateData.isActive = data.isActive;
 
-    const model = await prisma.carModel.update({
+    const model = await prisma.doctorProfile.update({
       where: {
         id: params.modelId,
         voiceAgentId: params.id,
@@ -50,7 +50,7 @@ export async function PATCH(
       (err as { code: string }).code === "P2002"
     ) {
       return NextResponse.json(
-        { error: "This car model name already exists for this voice agent" },
+        { error: "This doctor name already exists for this voice agent" },
         { status: 409 }
       );
     }
@@ -60,15 +60,15 @@ export async function PATCH(
 }
 
 /**
- * DELETE /api/voiceagents/[id]/car-models/[modelId]
- * Delete a car model
+ * DELETE /api/voiceagents/[id]/doctor-profiles/[modelId]
+ * Delete a doctor profile
  */
 export async function DELETE(
   req: NextRequest,
   { params }: { params: { id: string; modelId: string } }
 ) {
   try {
-    await prisma.carModel.delete({
+    await prisma.doctorProfile.delete({
       where: {
         id: params.modelId,
         voiceAgentId: params.id,
@@ -76,9 +76,9 @@ export async function DELETE(
     });
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error("Error deleting car model:", error);
+    console.error("Error deleting doctor:", error);
     return NextResponse.json(
-      { error: "Failed to delete car model" },
+      { error: "Failed to delete doctor" },
       { status: 500 }
     );
   }

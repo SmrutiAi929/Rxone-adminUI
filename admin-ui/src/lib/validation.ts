@@ -49,6 +49,9 @@ export const createVoiceAgentSchema = z.object({
   // Saved sample payloads for reference/comparison
   siSamplePayload: z.any().nullish(),       // Original SI sample payload
   waybeoSamplePayload: z.any().nullish(),   // Original Waybeo sample payload
+  // RxOne payload: user_id and agent_id sent in post-call payload (same user_id, agent_id per agent)
+  rxoneUserId: z.string().max(100).nullish(),
+  rxoneAgentId: z.string().max(100).nullish(),
 });
 
 export type CreateVoiceAgentInput = z.infer<typeof createVoiceAgentSchema>;
@@ -93,7 +96,7 @@ export type UpsertVoiceProfileInput = z.infer<typeof upsertVoiceProfileSchema>;
 // ---------- VMN Mapping ----------
 export const createVmnMappingSchema = z.object({
   vmn: z.string().min(1, "VMN is required").max(20).regex(/^\+?\d+$/, "VMN must be a valid phone number"),
-  storeCode: z.string().min(1, "Store code is required").max(20),
+  hospitalCode: z.string().min(1, "Hospital code is required").max(20),
 });
 
 export type CreateVmnMappingInput = z.infer<typeof createVmnMappingSchema>;

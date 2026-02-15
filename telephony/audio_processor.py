@@ -66,6 +66,9 @@ class AudioProcessor:
     def np_to_waybeo_samples(self, samples: np.ndarray) -> List[int]:
         return samples.astype(np.int16, copy=False).tolist()
 
+    def np_to_exotel_base64(self, samples: np.ndarray) -> str:
+        return base64.b64encode(samples.astype(np.int16, copy=False).tobytes()).decode("utf-8")
+
     # ---- Input (Waybeo -> Gemini) ----
     def process_input_8k_to_gemini_16k_b64(self, samples_8k: np.ndarray) -> str:
         samples_16k = self.resample_int16(
@@ -73,26 +76,37 @@ class AudioProcessor:
         )
         return base64.b64encode(samples_16k.tobytes()).decode("utf-8")
 
-    # ---- Output (Gemini -> Waybeo) ----
+    def process_input_8k_b64_to_gemini_16k_b64(self, audio_b64: str) -> str:
+        """Process Exotel input: decode b64, resample, encode b64."""
+        raw = base64.b64decode(audio_b64)
+        samples_8k = np.frombuffer(raw, dtype=np.int16)
+        return self.process_input_8k_to_gemini_16k_b64(samples_8k)
+
+    # ---- Output (Gemini -> Waybeo/Exotel) ----
     def process_output_gemini_b64_to_8k_samples(self, audio_b64: str, apply_fade: bool = False) -> List[int]:
         """
-        Convert Gemini audio output to Waybeo format.
-        
-        Args:
-            audio_b64: Base64 encoded audio from Gemini (24kHz int16 PCM)
-            apply_fade: Whether to apply fade in/out (only use at conversation boundaries)
+        Convert Gemini audio output to Waybeo format (List[int]).
         """
+        samples_8k = self._process_to_8k_np(audio_b64, apply_fade)
+        return self.np_to_waybeo_samples(samples_8k)
+
+    def process_output_gemini_b64_to_8k_base64(self, audio_b64: str, apply_fade: bool = False) -> str:
+        """
+        Convert Gemini audio output to Exotel format (Base64).
+        """
+        samples_8k = self._process_to_8k_np(audio_b64, apply_fade)
+        return self.np_to_exotel_base64(samples_8k)
+
+    def _process_to_8k_np(self, audio_b64: str, apply_fade: bool = False) -> np.ndarray:
         raw = base64.b64decode(audio_b64)
-        # Gemini audio output is int16 PCM
         samples_out = np.frombuffer(raw, dtype=np.int16)
         samples_8k = self.resample_int16(
             samples_out,
             orig_sr=self.rates.gemini_output_sr,
             target_sr=self.rates.telephony_sr,
         )
-        # Only apply fade at conversation boundaries, not on every chunk
         if apply_fade:
             samples_8k = self.apply_fade(samples_8k)
-        return self.np_to_waybeo_samples(samples_8k)
+        return samples_8k
 
 

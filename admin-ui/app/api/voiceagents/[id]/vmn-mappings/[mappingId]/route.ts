@@ -23,7 +23,7 @@ export async function PUT(
       },
       data: {
         vmn,
-        storeCode: data.storeCode,
+        hospitalCode: data.hospitalCode,
       },
     });
 

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
 interface ExtractedData {
-  car_model?: string;
+  doctor_name?: string;
   test_drive_interest?: string;
 }
 
@@ -39,8 +39,8 @@ function getResponseValue(responseData: ResponseDataItem[] | undefined, keyValue
  * - period: "today" | "7d" | "30d" | "90d" | "all" (default: "30d")
  * - startDate: ISO date string for custom range
  * - endDate: ISO date string for custom range
- * - storeCode: Filter by store code
- * - carModel: Filter by car model
+ * - hospitalCode: Filter by store code
+ * - doctorProfile: Filter by doctor
  * - testDrive: Filter by test drive interest (yes/no)
  */
 export async function GET(
@@ -52,8 +52,8 @@ export async function GET(
     const period = searchParams.get("period") || "30d";
     const customStartDate = searchParams.get("startDate");
     const customEndDate = searchParams.get("endDate");
-    const filterStoreCode = searchParams.get("storeCode");
-    const filterCarModel = searchParams.get("carModel");
+    const filterStoreCode = searchParams.get("hospitalCode");
+    const filterDoctor = searchParams.get("doctorProfile");
     const filterTestDrive = searchParams.get("testDrive");
 
     // Calculate date range
@@ -119,17 +119,17 @@ export async function GET(
       orderBy: { startedAt: "asc" },
     });
 
-    // Extract store codes, car models, test drive from calls
+    // Extract store codes, doctors, test drive from calls
     const processedCalls = calls.map((call) => {
       const extracted = call.extractedData as unknown as ExtractedData | null;
       const payload = call.payloadJson as unknown as SIPayloadData | null;
       
       // Store code can be in "store" or "store_code" field (SI payload format)
-      const storeCode = payload?.store_code?.toString() || payload?.store?.toString() || null;
+      const hospitalCode = payload?.store_code?.toString() || payload?.store?.toString() || null;
       
-      // Car model: first try SI payload response_data, then extractedData
-      const carModelFromPayload = getResponseValue(payload?.response_data, "model");
-      const carModel = carModelFromPayload || extracted?.car_model || null;
+      // Doctor: first try SI payload response_data, then extractedData
+      const doctorProfileFromPayload = getResponseValue(payload?.response_data, "model");
+      const doctorProfile = doctorProfileFromPayload || extracted?.doctor_name || null;
       
       // Test drive: first try SI payload response_data, then extractedData
       const testDriveFromPayload = getResponseValue(payload?.response_data, "test_drive");
@@ -137,8 +137,8 @@ export async function GET(
       
       return {
         ...call,
-        storeCode,
-        carModel,
+        hospitalCode,
+        doctorProfile,
         testDrive,
       };
     });
@@ -147,10 +147,10 @@ export async function GET(
     let filteredCalls = processedCalls;
     
     if (filterStoreCode) {
-      filteredCalls = filteredCalls.filter((c) => c.storeCode === filterStoreCode);
+      filteredCalls = filteredCalls.filter((c) => c.hospitalCode === filterStoreCode);
     }
-    if (filterCarModel) {
-      filteredCalls = filteredCalls.filter((c) => c.carModel === filterCarModel);
+    if (filterDoctor) {
+      filteredCalls = filteredCalls.filter((c) => c.doctorProfile === filterDoctor);
     }
     if (filterTestDrive) {
       filteredCalls = filteredCalls.filter((c) => {
@@ -169,19 +169,19 @@ export async function GET(
     }
 
     // Calculate distributions from ALL calls (before filters) for filter dropdowns
-    const storeCodeDistribution: Record<string, number> = {};
-    const carModelDistribution: Record<string, number> = {};
+    const hospitalCodeDistribution: Record<string, number> = {};
+    const doctorProfileDistribution: Record<string, number> = {};
     const testDriveDistribution = { yes: 0, no: 0, unknown: 0 };
 
     for (const call of processedCalls) {
       // Store code
-      if (call.storeCode) {
-        storeCodeDistribution[call.storeCode] = (storeCodeDistribution[call.storeCode] || 0) + 1;
+      if (call.hospitalCode) {
+        hospitalCodeDistribution[call.hospitalCode] = (hospitalCodeDistribution[call.hospitalCode] || 0) + 1;
       }
       
-      // Car model
-      if (call.carModel) {
-        carModelDistribution[call.carModel] = (carModelDistribution[call.carModel] || 0) + 1;
+      // Doctor
+      if (call.doctorProfile) {
+        doctorProfileDistribution[call.doctorProfile] = (doctorProfileDistribution[call.doctorProfile] || 0) + 1;
       }
       
       // Test drive
@@ -277,8 +277,8 @@ export async function GET(
       chartData,
       outcomeDistribution,
       sentimentDistribution,
-      storeCodeDistribution,
-      carModelDistribution,
+      hospitalCodeDistribution,
+      doctorProfileDistribution,
       testDriveDistribution,
       period,
     });

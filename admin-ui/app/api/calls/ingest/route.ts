@@ -273,7 +273,7 @@ export async function POST(request: NextRequest) {
     // Extract data from response_data for convenience
     const extractedData = {
       full_name: getResponseValue(payload.response_data, "name"),
-      car_model: getResponseValue(payload.response_data, "model"),
+      doctor_name: getResponseValue(payload.response_data, "model"),
       email_id: getResponseValue(payload.response_data, "email"),
       test_drive_interest: getResponseValue(payload.response_data, "test_drive"),
     };
@@ -365,8 +365,8 @@ export async function POST(request: NextRequest) {
       success: true,
       callSessionId: callSession.id,
       voiceAgentId,
-      storeCode: payload.store_code,
-      carModel: extractedData.car_model,
+      hospitalCode: payload.store_code,
+      doctorProfile: extractedData.doctor_name,
       testDrive: extractedData.test_drive_interest,
       summary,
       sentiment,
