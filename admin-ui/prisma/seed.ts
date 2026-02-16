@@ -620,6 +620,7 @@ async function main() {
   };
   const GIVA_INSTRUCTIONS = readPromptFile("giva_prompt.txt", "Healthcare maternity and schemes assistant.");
   const GSDM_INSTRUCTIONS = readPromptFile("gsdm_prompt.txt", "GSDM Saarthi skill programs assistant.");
+  const ROVA_INSTRUCTIONS = readPromptFile("rova_prompt.txt", "Healthcare assistant.");
   const ARTEMIS_DEMO_INSTRUCTIONS = readPromptFile("artemis_demo_prompt.txt", "Healthcare doctor info demo.");
 
   // RxOne user_id (same for all); agent_id per agent for payload
@@ -674,24 +675,24 @@ async function main() {
 
   const rova = await prisma.voiceAgent.upsert({
     where: { slug: "rova" },
-    update: { systemInstructions: "Healthcare assistant.", rxoneUserId: RXONE_USER_ID, rxoneAgentId: RXONE_AGENT_IDS.rova },
+    update: { systemInstructions: ROVA_INSTRUCTIONS, rxoneUserId: RXONE_USER_ID, rxoneAgentId: RXONE_AGENT_IDS.rova },
     create: {
-      name: "Rova",
+      name: "ROVA",
       slug: "rova",
       phoneNumber: "",
       engine: "PRIMARY",
-      greeting: "Hello! Rova here.",
+      greeting: "Hello, this is ROVA – RxOne Voice Assistant. I'll help you raise a callback request for your healthcare needs. What can I help you with today?",
       accent: "INDIAN",
       language: "HINDI",
       voiceName: "ANANYA",
       isActive: true,
       isLive: false,
-      systemInstructions: "Healthcare assistant.",
+      systemInstructions: ROVA_INSTRUCTIONS,
       rxoneUserId: RXONE_USER_ID,
       rxoneAgentId: RXONE_AGENT_IDS.rova,
     },
   });
-  console.log("Upserted Rova VoiceAgent:", rova.id);
+  console.log("Upserted ROVA VoiceAgent:", rova.id, ROVA_INSTRUCTIONS.length > 100 ? "(full instructions from rova_prompt.txt)" : "(fallback)");
 
   const gsdm = await prisma.voiceAgent.upsert({
     where: { slug: "gsdm" },

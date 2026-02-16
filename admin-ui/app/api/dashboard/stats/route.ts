@@ -1,13 +1,21 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/src/lib/prisma";
 
+// Match list API: exclude hidden agents so dashboard count matches visible list
+const HIDDEN_AGENT_SLUGS = ["kia-v1", "spotlight", "skoda", "tata"];
+
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    // Get counts
+    // Get counts (voiceAgents: only those visible in list, i.e. not hidden by slug)
     const [voiceAgentCount, totalCalls, feedbackCount] = await Promise.all([
-      prisma.voiceAgent.count({ where: { isActive: true } }),
+      prisma.voiceAgent.count({
+        where: {
+          isActive: true,
+          slug: { notIn: HIDDEN_AGENT_SLUGS },
+        },
+      }),
       prisma.callSession.count(),
       prisma.feedback.count(),
     ]);

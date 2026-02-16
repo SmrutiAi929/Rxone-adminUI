@@ -40,11 +40,27 @@ const EMPTY_FORM = {
   isActive: true,
 };
 
+/** Format timing for display: supports string, array of strings, or array of { days, time } objects */
 function formatTiming(timing: unknown): string {
   if (timing == null) return "—";
   if (typeof timing === "string") return timing;
-  if (Array.isArray(timing)) return timing.join(", ");
-  if (typeof timing === "object") return JSON.stringify(timing);
+  if (Array.isArray(timing)) {
+    const parts = timing.map((entry) => {
+      if (entry == null) return "";
+      if (typeof entry === "string") return entry;
+      if (typeof entry === "object" && entry !== null && "days" in entry && "time" in entry) {
+        const e = entry as { days?: string; time?: string };
+        return `${e.days ?? "—"}: ${e.time ?? "—"}`;
+      }
+      return typeof entry === "object" ? JSON.stringify(entry) : String(entry);
+    });
+    return parts.filter(Boolean).join(" • ") || "—";
+  }
+  if (typeof timing === "object") {
+    const o = timing as Record<string, unknown>;
+    if (o.days != null && o.time != null) return `${o.days}: ${o.time}`;
+    return JSON.stringify(timing);
+  }
   return String(timing);
 }
 
@@ -200,6 +216,21 @@ export default function DoctorProfilesPage() {
         </Button>
       </div>
 
+      <div className="flex items-center gap-3">
+        <Input
+          type="search"
+          value={searchTerm}
+          onChange={(e) => setSearchTerm(e.target.value)}
+          placeholder="Search by doctor name or department..."
+          className="max-w-sm"
+        />
+        {searchTerm && (
+          <span className="text-sm text-slate-500">
+            {filteredDoctors.length} of {doctors.length} profile{doctors.length !== 1 ? "s" : ""}
+          </span>
+        )}
+      </div>
+
       {showForm && (
         <Card className="p-6 border-indigo-200 bg-indigo-50/30">
           <h3 className="text-sm font-semibold text-slate-800 mb-4">
@@ -289,15 +320,23 @@ export default function DoctorProfilesPage() {
                   {d.coordinatorName && <span>Coordinator: {d.coordinatorName}</span>}
                 </div>
                 {expandedId === d.id && (
-                  <div className="mt-3 pt-3 border-t border-slate-100 grid gap-2 text-xs text-slate-600">
-                    <div><span className="font-medium text-slate-500">Timing:</span> {formatTiming(d.timing)}</div>
+                  <div className="mt-3 pt-3 border-t border-slate-100 space-y-3 text-xs text-slate-600">
+                    <div className="grid gap-2">
+                      <div><span className="font-medium text-slate-500">Timing (available days & time):</span></div>
+                      <div className="text-slate-700">{formatTiming(d.timing)}</div>
+                    </div>
                     <div><span className="font-medium text-slate-500">Panel timing:</span> {d.panelTiming || "—"}</div>
                     <div><span className="font-medium text-slate-500">Fee:</span> {d.fee || "—"}</div>
                     <div><span className="font-medium text-slate-500">Coordinator:</span> {d.coordinatorName || "—"} {d.coordinatorContact ? `(${d.coordinatorContact})` : ""}</div>
                     <div><span className="font-medium text-slate-500">ECHS/CGHS:</span> {d.echsCghs || "—"}</div>
-                    <div><span className="font-medium text-slate-500">Appointment given by:</span> {d.appointmentGivenBy || "—"}</div>
-                    <div><span className="font-medium text-slate-500">Notes:</span> {d.notes || "—"}</div>
-                    <div><span className="font-medium text-slate-500">Max appointments / restrictions:</span> {d.maxAppointmentsOrRestrictions || "—"}</div>
+                    <div className="pt-2 border-t border-slate-100">
+                      <div className="font-medium text-slate-500 mb-1">Appointment</div>
+                      <div className="grid gap-1 pl-0">
+                        <div><span className="text-slate-500">Given by:</span> {d.appointmentGivenBy || "—"}</div>
+                        <div><span className="text-slate-500">Notes:</span> {d.notes || "—"}</div>
+                        <div><span className="text-slate-500">Max appointments / restrictions:</span> {d.maxAppointmentsOrRestrictions || "—"}</div>
+                      </div>
+                    </div>
                   </div>
                 )}
               </div>

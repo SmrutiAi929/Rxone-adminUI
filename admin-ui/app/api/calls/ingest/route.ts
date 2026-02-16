@@ -103,11 +103,78 @@ interface SIPayload {
   waybeo_headers?: Record<string, string>;
 }
 
+// RxOne payload shape (telephony sends this to ingest; we normalize to SIPayload)
+interface RxOnePayload {
+  call_sid: string;
+  agent_id: string;
+  user_id?: string;
+  call_start_time?: string;
+  call_end_time?: string;
+  call_duration_seconds?: number;
+  call_outcome?: string;
+  phone?: string;
+  caller_name?: string;
+  transcript?: { summary?: string; segments?: Array<{ speaker: string; text: string; timestamp?: string }> };
+  meta?: { language?: string; [k: string]: unknown };
+  [k: string]: unknown;
+}
+
+function isRxOnePayload(body: Record<string, unknown>): body is RxOnePayload {
+  return typeof (body as RxOnePayload).call_sid === "string" && typeof (body as RxOnePayload).agent_id === "string";
+}
+
+/** Map RxOne payload to SI-shaped payload so existing ingest logic works. */
+function normalizeRxOneToSI(body: RxOnePayload): SIPayload {
+  const segments = body.transcript?.segments ?? [];
+  const transcript: TranscriptEntry[] = segments.map((seg, i) => ({
+    timestamp: (seg as { timestamp?: string }).timestamp ?? "",
+    speaker: seg.speaker ?? "user",
+    text: seg.text ?? "",
+  }));
+
+  const callOutcome = (body.call_outcome ?? "").toLowerCase();
+  let completion_status = "partial";
+  if (callOutcome === "successful" || callOutcome === "complete") completion_status = "complete";
+  else if (callOutcome === "abandoned" || callOutcome === "incomplete") completion_status = "incomplete";
+
+  return {
+    call_ref_id: body.call_sid,
+    agent_slug: undefined,
+    customer_name: undefined,
+    customer_number: body.phone ?? null,
+    start_time: body.call_start_time ?? undefined,
+    end_time: body.call_end_time ?? undefined,
+    duration: body.call_duration_seconds ?? undefined,
+    completion_status,
+    response_data: [],
+    transcript,
+    summary: (body as SIPayload).summary,
+    sentiment: (body as SIPayload).sentiment,
+    sentimentScore: (body as SIPayload).sentimentScore,
+    si_webhook_response: (body as SIPayload).si_webhook_response,
+    waybeo_webhook_response: (body as SIPayload).waybeo_webhook_response,
+  };
+}
+
 // Helper to extract value from response_data array
 function getResponseValue(responseData: ResponseDataItem[] | undefined, keyValue: string): string | null {
   if (!responseData) return null;
   const item = responseData.find((r) => r.key_value === keyValue);
   return item?.key_response?.trim() || null;
+}
+
+// Compute review status from response_data for Human Review tab
+function computeReviewStatus(responseData?: ResponseDataItem[]): "PENDING" | "NO_ISSUES" {
+  if (!responseData || responseData.length === 0) return "NO_ISSUES";
+  let needingReview = 0;
+  for (const item of responseData) {
+    const val = (item.key_response ?? "").toString().trim();
+    const attempts = (item.attempts as number) ?? 1;
+    const remarks = (item.remarks as string) ?? "";
+    if (!val || attempts > 1 || (remarks && remarks !== "verified")) needingReview++;
+  }
+  const ratio = needingReview / responseData.length;
+  return ratio > 0.2 ? "PENDING" : "NO_ISSUES";
 }
 
 // Map completion_status to CallOutcome enum
@@ -223,7 +290,23 @@ Respond ONLY with valid JSON (no markdown, no backticks):
 
 export async function POST(request: NextRequest) {
   try {
-    const payload: SIPayload = await request.json();
+    const body = (await request.json()) as Record<string, unknown>;
+
+    // Accept either legacy SI (call_ref_id) or RxOne (call_sid + agent_id) payload
+    let payload: SIPayload;
+    let rxoneAgentId: string | undefined;
+    if (isRxOnePayload(body)) {
+      rxoneAgentId = body.agent_id;
+      payload = normalizeRxOneToSI(body);
+    } else {
+      payload = body as unknown as SIPayload;
+      if (!payload.call_ref_id) {
+        return NextResponse.json(
+          { error: "Missing required field: call_ref_id (or call_sid + agent_id for RxOne format)" },
+          { status: 400 }
+        );
+      }
+    }
 
     if (!payload.call_ref_id) {
       return NextResponse.json(
@@ -232,7 +315,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Find voiceAgent by agent_slug first (most reliable), then fallback to customer_name
+    // Find voiceAgent by agent_slug, then customer_name, then RxOne agent_id (rxoneAgentId)
     let voiceAgentId: string | null = null;
     if (payload.agent_slug) {
       const voiceAgent = await prisma.voiceAgent.findUnique({
@@ -253,19 +336,23 @@ export async function POST(request: NextRequest) {
       });
       voiceAgentId = voiceAgent?.id || null;
     }
+    if (!voiceAgentId && rxoneAgentId) {
+      const voiceAgent = await prisma.voiceAgent.findFirst({
+        where: { rxoneAgentId },
+        select: { id: true },
+      });
+      voiceAgentId = voiceAgent?.id || null;
+    }
 
     // Parse dates
-    // Telephony service sends IST timestamps as naive strings (e.g. "2026-02-10 15:59:39")
-    // These need to be converted to UTC for database storage
+    // Telephony may send: (1) ISO with offset e.g. 2026-02-16T11:28:26+05:30 (RxOne), (2) naive IST string
     const parseISTtoUTC = (dateStr: string): Date => {
-      // Already has timezone info (Z, +, -)
-      if (/[Z+-]\d{0,4}$/.test(dateStr.trim())) return new Date(dateStr);
-      
-      // Naive datetime string from telephony is in IST (UTC+5:30)
-      // Parse as if it were UTC first, then subtract 5:30 to get actual UTC
-      const naiveUTC = new Date(dateStr.trim().replace(" ", "T") + "Z");
-      const actualUTC = new Date(naiveUTC.getTime() - 5.5 * 60 * 60 * 1000); // Subtract 5:30 hours
-      return actualUTC;
+      const s = dateStr.trim();
+      // Already has timezone (Z or + or - with offset) — parse as-is
+      if (/[Z+]|-\d{2}:?\d{2}$/.test(s) || s.endsWith("Z")) return new Date(s);
+      // Naive datetime from telephony is IST (UTC+5:30)
+      const naiveUTC = new Date(s.replace(" ", "T") + "Z");
+      return new Date(naiveUTC.getTime() - 5.5 * 60 * 60 * 1000);
     };
     const startedAt = payload.start_time ? parseISTtoUTC(payload.start_time) : new Date();
     const endedAt = payload.end_time ? parseISTtoUTC(payload.end_time) : null;
@@ -293,6 +380,7 @@ export async function POST(request: NextRequest) {
       ...cleanSIPayloadFields
     } = payload;
     const cleanSIPayload = cleanSIPayloadFields;
+    const reviewStatus = computeReviewStatus(payload.response_data);
 
     // Use pre-generated summary/sentiment from telephony service if available,
     // otherwise generate here using Gemini API (requires GOOGLE_API_KEY in admin-ui .env)
@@ -334,6 +422,7 @@ export async function POST(request: NextRequest) {
         siWebhookResponse: payload.si_webhook_response as Prisma.InputJsonValue ?? undefined,
         waybeoWebhookResponse: payload.waybeo_webhook_response as Prisma.InputJsonValue ?? undefined,
         waybeoHeaders: payload.waybeo_headers as Prisma.InputJsonValue ?? undefined,
+        reviewStatus,
       },
       create: {
         callId: payload.call_ref_id,
@@ -356,6 +445,7 @@ export async function POST(request: NextRequest) {
         siWebhookResponse: payload.si_webhook_response as Prisma.InputJsonValue ?? undefined,
         waybeoWebhookResponse: payload.waybeo_webhook_response as Prisma.InputJsonValue ?? undefined,
         waybeoHeaders: payload.waybeo_headers as Prisma.InputJsonValue ?? undefined,
+        reviewStatus,
       },
     });
 

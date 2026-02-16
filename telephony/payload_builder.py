@@ -303,6 +303,21 @@ class SIPayloadBuilder:
         return payload
 
 
+def _sanitize_raw_data_for_webhook(raw_data: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """
+    Sanitize raw_data before sending to RxOne webhook.
+    - Do NOT send ws_headers (Host, X-Real-IP, etc.) — internal/infra, privacy.
+    - Optionally keep start_event for call context (from, to, call_sid, agent).
+    """
+    if not raw_data:
+        return None
+    out: Dict[str, Any] = {}
+    if "start_event" in raw_data:
+        out["start_event"] = raw_data["start_event"]
+    # Omit ws_headers intentionally
+    return out if out else None
+
+
 class RxOnePayloadBuilder:
     """Builds RxOne healthcare interaction payloads."""
 
@@ -484,6 +499,10 @@ class RxOnePayloadBuilder:
         else:
             booking_details = self.extract_appointment_details(transcript_segments)
 
+        # Don't send ws_headers to webhook (internal/infra details; privacy).
+        # Keep start_event only if present (call context: from, to, call_sid, agent).
+        sanitized_raw = _sanitize_raw_data_for_webhook(raw_data)
+
         payload = {
             "user_id": self.user_id,
             "agent_id": self.agent_id,
@@ -511,7 +530,7 @@ class RxOnePayloadBuilder:
                 "channel": "voice_ai",
                 "source": "rxone_telephony",
                 "language": language,
-                "raw_data": raw_data
+                "raw_data": sanitized_raw
             }
         }
         return payload

@@ -2,11 +2,9 @@
 Agent-aware data storage for VoiceAgent telephony.
 
 Saves transcripts and payloads to agent-specific directories:
-- /data/kia2/transcripts/  - Kia v2 (Gemini Live) transcripts
-- /data/kia2/si/           - SI webhook payloads
-- /data/kia2/waybeo/       - Waybeo callback payloads
-- /data/tata/...           - Tata VoiceAgent
-- /data/skoda/...          - Skoda VoiceAgent
+- /data/<agent>/transcripts/  - conversation transcripts
+- /data/<agent>/rxone/        - RxOne (SI) webhook payloads
+- /data/<agent>/exotel/       - Exotel callback payloads
 """
 
 from __future__ import annotations
@@ -18,9 +16,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from config import Config, get_agent_dir
-
-import logging
-logger = logging.getLogger("telephony.storage")
+from log_util import log_call, log_conversation, log_telephony
 
 
 def consolidate_transcript(conversation: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -93,12 +89,12 @@ class AgentDataStorage:
 
         # Subdirectories
         self.transcripts_dir = self.base_path / "transcripts"
-        self.si_dir = self.base_path / "si"
-        self.waybeo_dir = self.base_path / "waybeo"
+        self.rxone_dir = self.base_path / "rxone"
+        self.exotel_dir = self.base_path / "exotel"
 
     def ensure_directories(self) -> None:
         """Create all required directories if they don't exist."""
-        for dir_path in [self.transcripts_dir, self.si_dir, self.waybeo_dir]:
+        for dir_path in [self.transcripts_dir, self.rxone_dir, self.exotel_dir]:
             dir_path.mkdir(parents=True, exist_ok=True)
 
     def _generate_filename(self, call_id: str, suffix: str) -> str:
@@ -150,11 +146,17 @@ class AgentDataStorage:
             with open(filepath, "w", encoding="utf-8") as f:
                 json.dump(transcript_data, f, indent=2, ensure_ascii=False)
 
-            logger.info(f"[{call_id}] 📄 Transcript saved: {filepath} ({len(consolidated)} turns from {len(conversation)} entries)")
+            log_call(call_id, f"📄 Transcript saved: {filepath} ({len(consolidated)} turns from {len(conversation)} entries)")
+
+            # Print conversation to log when LOG_TRANSCRIPTS is enabled (default: true)
+            if os.getenv("LOG_TRANSCRIPTS", "true").strip().lower() in ("1", "true", "yes"):
+                log_call(call_id, "--- CONVERSATION ---")
+                log_conversation(call_id, consolidated, consolidated=True)
+
             return str(filepath)
 
         except Exception as e:
-            logger.error(f"[{call_id}] ❌ Failed to save transcript: {e}")
+            log_call(call_id, f"❌ Failed to save transcript: {e}")
             return None
 
     def load_transcript(self, filepath: str) -> Optional[Dict[str, Any]]:
@@ -163,7 +165,7 @@ class AgentDataStorage:
             with open(filepath, "r", encoding="utf-8") as f:
                 return json.load(f)
         except Exception as e:
-            logger.error(f"❌ Failed to load transcript: {e}")
+            log_telephony(f"❌ Failed to load transcript: {e}")
             return None
 
     def save_si_payload(
@@ -172,7 +174,7 @@ class AgentDataStorage:
         payload: Dict[str, Any],
     ) -> Optional[str]:
         """
-        Save SI (Single Interface) webhook payload.
+        Save SI (RxOne) webhook payload to rxone/ directory.
 
         Args:
             call_id: Unique call identifier
@@ -186,17 +188,17 @@ class AgentDataStorage:
 
         try:
             self.ensure_directories()
-            filename = self._generate_filename(call_id, "si")
-            filepath = self.si_dir / filename
+            filename = self._generate_filename(call_id, "rxone")
+            filepath = self.rxone_dir / filename
 
             with open(filepath, "w", encoding="utf-8") as f:
                 json.dump(payload, f, indent=2, ensure_ascii=False)
 
-            logger.info(f"[{call_id}] 📤 SI payload saved: {filepath}")
+            log_call(call_id, f"📤 RxOne payload saved: {filepath}")
             return filename
 
         except Exception as e:
-            logger.error(f"[{call_id}] ❌ Failed to save SI payload: {e}")
+            log_call(call_id, f"❌ Failed to save RxOne payload: {e}")
             return None
 
     def save_waybeo_payload(
@@ -205,11 +207,11 @@ class AgentDataStorage:
         payload: Dict[str, Any],
     ) -> Optional[str]:
         """
-        Save Waybeo callback payload for debugging.
+        Save Exotel callback payload to exotel/ directory (for debugging).
 
         Args:
             call_id: Unique call identifier
-            payload: Waybeo callback data
+            payload: Exotel/Waybeo callback data
 
         Returns:
             Saved filename or None on error
@@ -219,15 +221,15 @@ class AgentDataStorage:
 
         try:
             self.ensure_directories()
-            filename = self._generate_filename(call_id, "waybeo")
-            filepath = self.waybeo_dir / filename
+            filename = self._generate_filename(call_id, "exotel")
+            filepath = self.exotel_dir / filename
 
             with open(filepath, "w", encoding="utf-8") as f:
                 json.dump(payload, f, indent=2, ensure_ascii=False)
 
-            logger.info(f"[{call_id}] 📞 Waybeo payload saved: {filepath}")
+            log_call(call_id, f"📞 Exotel payload saved: {filepath}")
             return filename
 
         except Exception as e:
-            logger.error(f"[{call_id}] ❌ Failed to save Waybeo payload: {e}")
+            log_call(call_id, f"❌ Failed to save Exotel payload: {e}")
             return None

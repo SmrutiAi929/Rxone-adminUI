@@ -772,7 +772,7 @@ export default function ConfigurationPage() {
                 <Input
                   value={siEndpointUrl}
                   onChange={(e) => setSiEndpointUrl(e.target.value)}
-                  placeholder="https://your-api.com/rxone-call-back"
+                  placeholder="https://prod-us.rxone.app/api/fast/rova/webhook/save/interaction"
                   className="text-sm"
                 />
                 <p className="mt-1 text-xs text-indigo-600">
@@ -786,7 +786,7 @@ export default function ConfigurationPage() {
                 <Input
                   value={siAuthHeader}
                   onChange={(e) => setSiAuthHeader(e.target.value)}
-                  placeholder="Bearer your-api-key-here"
+                  placeholder="Basic &lt;token&gt; or Bearer &lt;token&gt;"
                   className="text-sm font-mono"
                 />
                 <p className="mt-1 text-xs text-indigo-600">

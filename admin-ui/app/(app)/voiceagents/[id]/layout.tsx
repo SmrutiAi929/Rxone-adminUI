@@ -20,6 +20,7 @@ const allTabs = [
   { segment: "/telephony", label: "Telephony", roles: ["ADMIN"] },
   { segment: "/vmn-mapping", label: "VMN Mapping", roles: ["ADMIN"] },
   { segment: "/feedback", label: "Feedback", roles: ["ADMIN", "USER"] },
+  { segment: "/review", label: "Human Review", roles: ["ADMIN", "USER"] },
 ];
 
 export default function VoiceAgentLayout({ children }: { children: ReactNode }) {
