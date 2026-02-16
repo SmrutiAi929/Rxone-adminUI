@@ -1,0 +1,29 @@
+# Systemd unit for RxOne telephony (WebSocket server for voice agents).
+# Install: sudo cp rxone-telephony.service /etc/systemd/system/
+#         sudo systemctl daemon-reload
+#         sudo systemctl enable rxone-telephony
+#         sudo systemctl start rxone-telephony
+# Restart: sudo systemctl restart rxone-telephony
+# Logs:    journalctl -u rxone-telephony -f
+
+[Unit]
+Description=RxOne VoiceAgent Telephony Service
+After=network.target
+
+[Service]
+Type=simple
+User=info
+Group=info
+WorkingDirectory=/opt/rxoneadminui/telephony
+Environment=PATH=/opt/rxoneadminui/telephony/venv/bin:/usr/bin
+Environment="GOOGLE_APPLICATION_CREDENTIALS=/home/info/.config/gcloud/application_default_credentials.json"
+Environment="PYTHONUNBUFFERED=1"
+ExecStart=/opt/rxoneadminui/telephony/venv/bin/python main.py
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=rxone-telephony
+
+[Install]
+WantedBy=multi-user.target

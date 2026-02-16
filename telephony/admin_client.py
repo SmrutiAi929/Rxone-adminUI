@@ -76,7 +76,8 @@ class AdminClient:
             # Use aiohttp if available, fall back to sync urllib
             return await self._push_with_urllib(payload, call_id)
         except Exception as e:
-            print(f"[{call_id}] ❌ Admin push failed: {e}")
+            ucid_short = call_id[-8:] if len(call_id) > 8 else call_id
+            print(f"[{ucid_short}] ❌ Admin push failed: {e}")
             return False
 
     async def _push_with_urllib(
@@ -117,10 +118,13 @@ class AdminClient:
                         resp = opener.open(req, timeout=self.timeout)
                         if resp.status == 200:
                             result = json.loads(resp.read().decode("utf-8"))
-                            print(f"[{call_id}] ✅ Pushed to Admin UI: {result.get('callSessionId', 'OK')}")
+                            call_session_id = result.get('callSessionId', 'OK')
+                            ucid_short = call_id[-8:] if len(call_id) > 8 else call_id
+                            print(f"[{ucid_short}] ✅ Pushed to Admin UI: callSessionId={call_session_id}")
                             return True
                         else:
-                            print(f"[{call_id}] ⚠️ Admin UI returned status {resp.status}")
+                            ucid_short = call_id[-8:] if len(call_id) > 8 else call_id
+                            print(f"[{ucid_short}] ⚠️ Admin UI returned status {resp.status}")
                             return False
                     except urllib.error.HTTPError as e:
                         # Handle redirects (307, 308 preserve method)
@@ -136,16 +140,20 @@ class AdminClient:
                         raise
 
                 except urllib.error.HTTPError as e:
-                    print(f"[{call_id}] ⚠️ Admin UI HTTP error: {e.code} {e.reason}")
+                    ucid_short = call_id[-8:] if len(call_id) > 8 else call_id
+                    print(f"[{ucid_short}] ⚠️ Admin UI HTTP error: {e.code} {e.reason}")
                     return False
                 except urllib.error.URLError as e:
-                    print(f"[{call_id}] ⚠️ Admin UI connection error: {e.reason}")
+                    ucid_short = call_id[-8:] if len(call_id) > 8 else call_id
+                    print(f"[{ucid_short}] ⚠️ Admin UI connection error: {e.reason}")
                     return False
                 except Exception as e:
-                    print(f"[{call_id}] ⚠️ Admin UI request error: {e}")
+                    ucid_short = call_id[-8:] if len(call_id) > 8 else call_id
+                    print(f"[{ucid_short}] ⚠️ Admin UI request error: {e}")
                     return False
             
-            print(f"[{call_id}] ⚠️ Too many redirects")
+            ucid_short = call_id[-8:] if len(call_id) > 8 else call_id
+            print(f"[{ucid_short}] ⚠️ Too many redirects")
             return False
 
         # Run sync request in thread pool to not block event loop
@@ -230,13 +238,14 @@ class AdminClient:
         if not endpoint_url:
             return {"success": False, "status_code": 0, "response_body": "No endpoint configured"}
         
+        # COMMENTED OUT: Don't print payload - user requested to hide this
         # Log the payload being sent (truncated for readability)
-        payload_json = json.dumps(payload, indent=2)
-        if len(payload_json) > 1000:
-            payload_preview = payload_json[:1000] + "\n  ... (truncated)"
-        else:
-            payload_preview = payload_json
-        print(f"[{call_id}] 📤 {webhook_name} Payload:\n{payload_preview}")
+        # payload_json = json.dumps(payload, indent=2)
+        # if len(payload_json) > 1000:
+        #     payload_preview = payload_json[:1000] + "\n  ... (truncated)"
+        # else:
+        #     payload_preview = payload_json
+        # print(f"[{call_id}] 📤 {webhook_name} Payload:\n{payload_preview}")
         
         import urllib.request
         import urllib.error

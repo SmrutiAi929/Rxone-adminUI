@@ -1,43 +1,78 @@
 """
-Telephony service configuration from environment.
-Load from .env if present (e.g. python-dotenv).
+Telephony service configuration (Waybeo) for Kia VoiceAgent.
+
+This service is intentionally separated from the UI Gemini proxy so that:
+- UI deployment remains stable (Gemini WS routed via nginx on /geminiWs)
+- Telephony can own raw WS ports 8080 (/ws) and 8081 (/wsNew1)
 """
+
 from __future__ import annotations
 
 import os
-from pathlib import Path
+from dataclasses import dataclass
 
-# Optional: load .env from telephony directory
-try:
-    from dotenv import load_dotenv
-    _telephony_dir = Path(__file__).resolve().parent
-    load_dotenv(_telephony_dir / ".env")
-except ImportError:
-    pass
+from dotenv import load_dotenv
+
+# Load .env if present (optional)
+load_dotenv()
 
 
 def _env_bool(name: str, default: bool) -> bool:
-    v = os.getenv(name)
-    if v is None:
+    value = os.getenv(name)
+    if value is None:
         return default
-    return v.strip().lower() in ("1", "true", "yes", "y", "on")
+    return value.strip().lower() in {"1", "true", "yes", "y", "on"}
 
 
-def get_agent_dir(agent: str) -> str:
-    """Return directory name for agent data (e.g. gsdm -> gsdm)."""
-    return (agent or "default").lower().strip()
-
-
+@dataclass(frozen=True)
 class Config:
-    """Configuration from env (see .env.example)."""
-    HOST = os.getenv("HOST", "0.0.0.0")
-    PORT = int(os.getenv("PORT", "8081"))
-    WS_PATH = os.getenv("WS_PATH", "/ws")
+    # Server
+    HOST: str = os.getenv("HOST", "0.0.0.0")
+    PORT: int = int(os.getenv("PORT", os.getenv("PYTHON_PORT", "8081")))
+    WS_PATH: str = os.getenv("WS_PATH", "/ws")
 
-    GCP_PROJECT_ID = os.getenv("GCP_PROJECT_ID", "")
-    GEMINI_LOCATION = os.getenv("GEMINI_LOCATION", "us-central1")
-    GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.0-flash-exp")
-    GEMINI_VOICE = os.getenv("GEMINI_VOICE", "Aoede")
+    DEBUG: bool = _env_bool("DEBUG", False)
+    LOG_TRANSCRIPTS: bool = _env_bool("LOG_TRANSCRIPTS", True)  # Show transcript text in logs
+
+    # GCP / Gemini
+    GCP_PROJECT_ID: str = os.getenv("GCP_PROJECT_ID", "")
+    GEMINI_LOCATION: str = os.getenv("GEMINI_LOCATION", "us-central1")
+    GEMINI_MODEL: str = os.getenv(
+        "GEMINI_MODEL", "gemini-live-2.5-flash-native-audio"
+    )
+    GEMINI_VOICE: str = os.getenv("GEMINI_VOICE", "Aoede")
+
+    # Audio
+    TELEPHONY_SR: int = int(os.getenv("TELEPHONY_SR", "8000"))  # Waybeo input/output
+    GEMINI_INPUT_SR: int = int(os.getenv("GEMINI_INPUT_SR", "16000"))  # Gemini mic input
+    GEMINI_OUTPUT_SR: int = int(os.getenv("GEMINI_OUTPUT_SR", "24000"))  # Gemini audio output
+
+    # Buffers (ms) - smaller = lower latency, larger = more stable (300ms = clearer full greeting)
+    AUDIO_BUFFER_MS_INPUT: int = int(os.getenv("AUDIO_BUFFER_MS_INPUT", "300"))
+    AUDIO_BUFFER_MS_OUTPUT: int = int(os.getenv("AUDIO_BUFFER_MS_OUTPUT", "300"))
+
+    # Data Storage
+    DATA_BASE_DIR: str = os.getenv("DATA_BASE_DIR", "/data")
+    ADMIN_API_BASE: str = os.getenv("ADMIN_API_BASE", "http://127.0.0.1:3100")
+    ENABLE_DATA_STORAGE: bool = _env_bool("ENABLE_DATA_STORAGE", True)
+    ENABLE_ADMIN_PUSH: bool = _env_bool("ENABLE_ADMIN_PUSH", True)
+
+    # Gemini API for intelligent data extraction (uses Gemini 2.0 Flash)
+    GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
+    GEMINI_EXTRACT_MODEL: str = os.getenv("GEMINI_EXTRACT_MODEL", "gemini-2.0-flash")
+
+    # Waybeo API for call control (hangup/transfer)
+    # HTTP API endpoint for sending hangup/transfer commands
+    WAYBEO_API_URL: str = os.getenv("WAYBEO_API_URL", "https://pbx-uat.waybeo.com/bot-call")
+    WAYBEO_AUTH_TOKEN: str = os.getenv("WAYBEO_AUTH_TOKEN", "ewogICJhbGciOiAiSFMyNTYiLAogICJ0eXAiOiAiSldUIgp9.ewogICJzdWIiOiAic3RyZWFtIiwKICAiaWF0IjogMTc1OTQyNDY1MCwKICAiZXhwIjogMTc1OTQyODI1MAp9.wU4YbFUqWjmkXSkABEb3AtsP3TrVsM33C0IxWb2DpZk")
+
+    @property
+    def AUDIO_BUFFER_SAMPLES_INPUT(self) -> int:
+        return int((self.AUDIO_BUFFER_MS_INPUT / 1000.0) * self.TELEPHONY_SR)
+
+    @property
+    def AUDIO_BUFFER_SAMPLES_OUTPUT(self) -> int:
+        return int((self.AUDIO_BUFFER_MS_OUTPUT / 1000.0) * self.TELEPHONY_SR)
 
     @property
     def model_uri(self) -> str:
@@ -46,18 +81,45 @@ class Config:
             f"/publishers/google/models/{self.GEMINI_MODEL}"
         )
 
-    @property
-    def service_url(self) -> str:
-        return (
-            f"wss://{self.GEMINI_LOCATION}-aiplatform.googleapis.com/ws/"
-            "google.cloud.aiplatform.v1beta1.LlmBidiService/BidiGenerateContent"
+    @classmethod
+    def validate(cls, cfg: "Config") -> None:
+        if not cfg.GCP_PROJECT_ID:
+            raise ValueError("GCP_PROJECT_ID is required (e.g. voiceagentprojects)")
+
+        if not cfg.WS_PATH.startswith("/"):
+            raise ValueError("WS_PATH must start with '/' (e.g. /ws or /wsNew1)")
+
+    def print_config(self) -> None:
+        print("=" * 68)
+        print("VoiceAgent Telephony (Gemini Live) - Configuration")
+        print("=" * 68)
+        print(f"Server: ws://{self.HOST}:{self.PORT}{self.WS_PATH}")
+        print(f"Gemini model: {self.GEMINI_MODEL}")
+        print(f"Voice: {self.GEMINI_VOICE}")
+        print(f"Location: {self.GEMINI_LOCATION}")
+        print(f"Project: {self.GCP_PROJECT_ID}")
+        print(
+            f"Audio SR: telephony={self.TELEPHONY_SR}Hz, "
+            f"gemini_in={self.GEMINI_INPUT_SR}Hz, gemini_out={self.GEMINI_OUTPUT_SR}Hz"
         )
+        print(
+            f"Buffers: in={self.AUDIO_BUFFER_MS_INPUT}ms "
+            f"({self.AUDIO_BUFFER_SAMPLES_INPUT} samples), "
+            f"out={self.AUDIO_BUFFER_MS_OUTPUT}ms "
+            f"({self.AUDIO_BUFFER_SAMPLES_OUTPUT} samples)"
+        )
+        print(f"Data dir: {self.DATA_BASE_DIR}")
+        print(f"Data storage: {self.ENABLE_DATA_STORAGE}")
+        print(f"Admin push: {self.ENABLE_ADMIN_PUSH}")
+        print(f"Gemini Extract API: {'Configured' if self.GEMINI_API_KEY else 'Not configured'}")
+        print(f"Waybeo API: {'Configured' if self.WAYBEO_AUTH_TOKEN else 'Not configured'} ({self.WAYBEO_API_URL})")
+        print(f"DEBUG: {self.DEBUG}")
+        print("=" * 68)
 
-    DATA_BASE_DIR = os.getenv("DATA_BASE_DIR", str(Path(__file__).resolve().parent.parent / "data"))
-    ENABLE_DATA_STORAGE = _env_bool("ENABLE_DATA_STORAGE", True)
 
-    ADMIN_API_BASE = os.getenv("ADMIN_API_BASE", "http://127.0.0.1:3100")
-    ENABLE_ADMIN_PUSH = _env_bool("ENABLE_ADMIN_PUSH", True)
-
-    DEBUG = _env_bool("DEBUG", False)
-    LOG_TRANSCRIPTS = _env_bool("LOG_TRANSCRIPTS", True)
+# Agent to directory mapping
+AGENT_DIRS = {
+    "spotlight": "kia2",
+}
+def get_agent_dir(agent: str) -> str:
+    return AGENT_DIRS.get(agent.lower(), agent.lower())
