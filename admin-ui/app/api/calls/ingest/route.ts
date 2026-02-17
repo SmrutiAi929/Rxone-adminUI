@@ -101,6 +101,18 @@ interface SIPayload {
   sentimentScore?: number;
   // Waybeo headers received at call start (contains callid, caller number, store code)
   waybeo_headers?: Record<string, string>;
+  // Appointment booking details for healthcare agents (RxOne)
+  appointment_booking_details?: {
+    patient_name?: string;
+    caller_name?: string;
+    doctor?: { title?: string; first_name?: string; middle_name?: string; last_name?: string } | string;
+    doctor_name?: string;
+    appointment_date?: string;
+    appointment_time?: string;
+    age?: number;
+    gender?: string;
+    [k: string]: unknown;
+  };
 }
 
 // RxOne payload shape (telephony sends this to ingest; we normalize to internal IngestPayload shape)
@@ -115,6 +127,17 @@ interface RxOnePayload {
   phone?: string;
   caller_name?: string;
   transcript?: { summary?: string; segments?: Array<{ speaker: string; text: string; timestamp?: string }> };
+  appointment_booking_details?: {
+    patient_name?: string;
+    caller_name?: string;
+    doctor?: { title?: string; first_name?: string; middle_name?: string; last_name?: string } | string;
+    doctor_name?: string;
+    appointment_date?: string;
+    appointment_time?: string;
+    age?: number;
+    gender?: string;
+    [k: string]: unknown;
+  };
   meta?: { language?: string; [k: string]: unknown };
   summary?: string;
   sentiment?: "POSITIVE" | "NEUTRAL" | "NEGATIVE";
@@ -157,6 +180,8 @@ function normalizeRxOneToSI(body: RxOnePayload): SIPayload {
     sentiment: body.sentiment,
     sentimentScore: body.sentimentScore,
     si_webhook_response: body.si_webhook_response,
+    // Preserve appointment_booking_details for healthcare agents
+    appointment_booking_details: body.appointment_booking_details,
     waybeo_webhook_response: body.waybeo_webhook_response,
   };
 }
@@ -322,12 +347,14 @@ export async function POST(request: NextRequest) {
 
     // Find voiceAgent by agent_slug, then customer_name, then RxOne agent_id (rxoneAgentId)
     let voiceAgentId: string | null = null;
+    let agentSlug: string | null = null;
     if (payload.agent_slug) {
       const voiceAgent = await prisma.voiceAgent.findUnique({
         where: { slug: payload.agent_slug.toLowerCase() },
-        select: { id: true },
+        select: { id: true, slug: true },
       });
       voiceAgentId = voiceAgent?.id || null;
+      agentSlug = voiceAgent?.slug || null;
     }
     if (!voiceAgentId && payload.customer_name) {
       const voiceAgent = await prisma.voiceAgent.findFirst({
@@ -337,16 +364,18 @@ export async function POST(request: NextRequest) {
             { name: { contains: payload.customer_name, mode: "insensitive" } },
           ],
         },
-        select: { id: true },
+        select: { id: true, slug: true },
       });
       voiceAgentId = voiceAgent?.id || null;
+      agentSlug = agentSlug || voiceAgent?.slug || null;
     }
     if (!voiceAgentId && rxoneAgentId) {
       const voiceAgent = await prisma.voiceAgent.findFirst({
         where: { rxoneAgentId },
-        select: { id: true },
+        select: { id: true, slug: true },
       });
       voiceAgentId = voiceAgent?.id || null;
+      agentSlug = agentSlug || voiceAgent?.slug || null;
     }
 
     // Parse dates
@@ -362,13 +391,61 @@ export async function POST(request: NextRequest) {
     const startedAt = payload.start_time ? parseISTtoUTC(payload.start_time) : new Date();
     const endedAt = payload.end_time ? parseISTtoUTC(payload.end_time) : null;
 
-    // Extract data from response_data for convenience
-    const extractedData = {
-      full_name: getResponseValue(payload.response_data, "name"),
-      doctor_name: getResponseValue(payload.response_data, "model"),
-      email_id: getResponseValue(payload.response_data, "email"),
-      test_drive_interest: getResponseValue(payload.response_data, "test_drive"),
+    // Extract data from response_data or appointment_booking_details based on agent type
+    const isHealthcareAgent = agentSlug && ["artemis", "artemis-demo", "giva", "gsdm", "rova"].includes(agentSlug.toLowerCase());
+    
+    let extractedData: {
+      full_name?: string;
+      car_model?: string;
+      email_id?: string;
+      test_drive_interest?: string;
+      caller_name?: string;
+      patient_name?: string;
+      doctor_name?: string;
+      appointment_date?: string;
+      appointment_time?: string;
     };
+    
+    if (isHealthcareAgent && payload.appointment_booking_details) {
+      // Extract healthcare data from appointment_booking_details
+      const booking = payload.appointment_booking_details;
+      const doctor = booking.doctor;
+      let doctorName = "";
+      if (typeof doctor === "object" && doctor !== null) {
+        const parts = [
+          doctor.title || "",
+          doctor.first_name || "",
+          doctor.middle_name || "",
+          doctor.last_name || ""
+        ].filter(Boolean);
+        doctorName = parts.join(" ").trim();
+      } else if (typeof doctor === "string") {
+        doctorName = doctor;
+      } else if (booking.doctor_name) {
+        doctorName = booking.doctor_name;
+      }
+      
+      extractedData = {
+        caller_name: booking.caller_name || payload.customer_name || undefined,
+        patient_name: booking.patient_name || undefined,
+        doctor_name: doctorName || undefined,
+        appointment_date: booking.appointment_date || undefined,
+        appointment_time: booking.appointment_time || undefined,
+      };
+    } else {
+      // For RxOne payloads we do NOT use automotive extraction fields (model/email/test_drive).
+      // Keep them ONLY for non-RxOne / automotive SI agents.
+      if (isRxOnePayload(body)) {
+        extractedData = {};
+      } else {
+        extractedData = {
+          full_name: getResponseValue(payload.response_data, "name") || undefined,
+          car_model: getResponseValue(payload.response_data, "model") || undefined,
+          email_id: getResponseValue(payload.response_data, "email") || undefined,
+          test_drive_interest: getResponseValue(payload.response_data, "test_drive") || undefined,
+        };
+      }
+    }
 
     // Build clean SI payload (strip out Admin UI internal fields like waybeo_payload, webhook responses)
     // This is the exact payload that was sent to the SI webhook endpoint

@@ -47,9 +47,9 @@ class Config:
     GEMINI_INPUT_SR: int = int(os.getenv("GEMINI_INPUT_SR", "16000"))  # Gemini mic input
     GEMINI_OUTPUT_SR: int = int(os.getenv("GEMINI_OUTPUT_SR", "24000"))  # Gemini audio output
 
-    # Buffers (ms) - smaller = lower latency, larger = more stable (300ms = clearer full greeting)
-    AUDIO_BUFFER_MS_INPUT: int = int(os.getenv("AUDIO_BUFFER_MS_INPUT", "300"))
-    AUDIO_BUFFER_MS_OUTPUT: int = int(os.getenv("AUDIO_BUFFER_MS_OUTPUT", "300"))
+    # Buffers (ms) - smaller = lower latency, larger = more stable (200ms = lower latency, better responsiveness)
+    AUDIO_BUFFER_MS_INPUT: int = int(os.getenv("AUDIO_BUFFER_MS_INPUT", "200"))
+    AUDIO_BUFFER_MS_OUTPUT: int = int(os.getenv("AUDIO_BUFFER_MS_OUTPUT", "200"))
 
     # Data Storage
     DATA_BASE_DIR: str = os.getenv("DATA_BASE_DIR", "/data")

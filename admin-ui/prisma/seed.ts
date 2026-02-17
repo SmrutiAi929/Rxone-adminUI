@@ -626,7 +626,8 @@ async function main() {
   // RxOne user_id (same for all); agent_id per agent for payload
   const RXONE_USER_ID = "bf340db3-512a-456f-be1f-d1dbd3ca93a6";
   const RXONE_AGENT_IDS: Record<string, string> = {
-    "artemis-demo": "6978b2ea64b7d02ee9042b25",
+    "artemis-demo": "6978b2ea64b7d02ee9042b25",  // Artemis Demo: 01140847007
+    artemis: "ARTEMIS_AGENT_ID_TBD",              // Artemis: 01143146492 — replace with real agent_id when you have it
     gsdm: "698061fa7456e9a4551f2672",
     giva: "698061a87456e9a4551f2671",
     rova: "695e0dec8bcbc0b66a17aa46",
@@ -656,11 +657,16 @@ async function main() {
 
   const artemis = await prisma.voiceAgent.upsert({
     where: { slug: "artemis" },
-    update: { systemInstructions: "Healthcare doctor booking assistant." },
+    update: {
+      systemInstructions: ARTEMIS_DEMO_INSTRUCTIONS,
+      rxoneUserId: RXONE_USER_ID,
+      rxoneAgentId: RXONE_AGENT_IDS.artemis,
+      phoneNumber: "01143146492",
+    },
     create: {
       name: "Artemis",
       slug: "artemis",
-      phoneNumber: "",
+      phoneNumber: "01143146492",
       engine: "PRIMARY",
       greeting: "Hello! Artemis here. How can I help you?",
       accent: "INDIAN",
@@ -668,10 +674,12 @@ async function main() {
       voiceName: "ANANYA",
       isActive: true,
       isLive: false,
-      systemInstructions: "Healthcare doctor booking assistant.",
+      systemInstructions: ARTEMIS_DEMO_INSTRUCTIONS,
+      rxoneUserId: RXONE_USER_ID,
+      rxoneAgentId: RXONE_AGENT_IDS.artemis,
     },
   });
-  console.log("Upserted Artemis VoiceAgent:", artemis.id);
+  console.log("Upserted Artemis VoiceAgent:", artemis.id, "(same instructions & config as Artemis Demo; calling 01143146492)");
 
   const rova = await prisma.voiceAgent.upsert({
     where: { slug: "rova" },
@@ -717,11 +725,16 @@ async function main() {
 
   const artemisDemo = await prisma.voiceAgent.upsert({
     where: { slug: "artemis-demo" },
-    update: { systemInstructions: ARTEMIS_DEMO_INSTRUCTIONS, rxoneUserId: RXONE_USER_ID, rxoneAgentId: RXONE_AGENT_IDS["artemis-demo"] },
+    update: {
+      systemInstructions: ARTEMIS_DEMO_INSTRUCTIONS,
+      rxoneUserId: RXONE_USER_ID,
+      rxoneAgentId: RXONE_AGENT_IDS["artemis-demo"],
+      phoneNumber: "01140847007",
+    },
     create: {
       name: "Artemis Demo",
       slug: "artemis-demo",
-      phoneNumber: "",
+      phoneNumber: "01140847007",
       engine: "PRIMARY",
       greeting: "Hello! Artemis Demo. Ask about doctors.",
       accent: "INDIAN",
@@ -734,7 +747,7 @@ async function main() {
       rxoneAgentId: RXONE_AGENT_IDS["artemis-demo"],
     },
   });
-  console.log("Upserted Artemis Demo VoiceAgent:", artemisDemo.id, ARTEMIS_DEMO_INSTRUCTIONS.length > 100 ? "(full instructions from artemis_demo_prompt.txt)" : "(fallback)");
+  console.log("Upserted Artemis Demo VoiceAgent:", artemisDemo.id, "(calling 01140847007; user_id/agent_id for payload)");
 
   // Add call flow for Kia v1 if it doesn't exist
   const existingCallFlowV1 = await prisma.callFlow.findUnique({
@@ -1029,8 +1042,9 @@ async function main() {
   }
   console.log(`  ✅ ${KIA_CAR_MODELS.length} car models seeded for spotlight`);
 
-  // Doctors from doctors_data.json for Artemis Demo
+  // Doctors from doctors_data.json for Artemis and Artemis Demo (same list for both)
   const doctorsDataPath = path.join(process.cwd(), "..", "telephony", "doctors_data.json");
+  const artemisAgentIds = [artemis.id, artemisDemo.id];
   if (fs.existsSync(doctorsDataPath)) {
     const doctorsData = JSON.parse(fs.readFileSync(doctorsDataPath, "utf8")) as Record<string, Array<{
       consultant_name: string;
@@ -1047,50 +1061,52 @@ async function main() {
       restrictions?: string;
     }>>;
     let doctorCount = 0;
-    for (const [deptName, doctors] of Object.entries(doctorsData)) {
-      for (const doctor of doctors) {
-        const timingArr = Array.isArray(doctor.timing) ? doctor.timing : [];
-        await prisma.doctorProfile.upsert({
-          where: {
-            voiceAgentId_doctorName: { voiceAgentId: artemisDemo.id, doctorName: doctor.consultant_name },
-          },
-          update: {
-            department: deptName,
-            fee: doctor.fee ?? null,
-            timing: timingArr.length ? timingArr : Prisma.JsonNull,
-            panelTiming: doctor.panel_timing ?? null,
-            coordinatorName: doctor.coordinator_name ?? null,
-            coordinatorContact: doctor.coordinator_contact ?? null,
-            echsCghs: doctor.echs_cghs ?? null,
-            appointmentGivenBy: doctor.appointment_given_by ?? null,
-            notes: doctor.notes ?? null,
-            maxAppointmentsOrRestrictions: doctor.max_appointments_or_restrictions ?? null,
-            keyFeatures: doctor.restrictions ?? null,
-            vehicleType: doctor.designation ?? null,
-            isActive: true,
-          },
-          create: {
-            voiceAgentId: artemisDemo.id,
-            doctorName: doctor.consultant_name,
-            department: deptName,
-            fee: doctor.fee ?? null,
-            timing: timingArr.length ? timingArr : Prisma.JsonNull,
-            panelTiming: doctor.panel_timing ?? null,
-            coordinatorName: doctor.coordinator_name ?? null,
-            coordinatorContact: doctor.coordinator_contact ?? null,
-            echsCghs: doctor.echs_cghs ?? null,
-            appointmentGivenBy: doctor.appointment_given_by ?? null,
-            notes: doctor.notes ?? null,
-            maxAppointmentsOrRestrictions: doctor.max_appointments_or_restrictions ?? null,
-            keyFeatures: doctor.restrictions ?? null,
-            vehicleType: doctor.designation ?? null,
-            isActive: true,
-          },
-        });
-        doctorCount++;
+    for (const voiceAgentId of artemisAgentIds) {
+      for (const [deptName, doctors] of Object.entries(doctorsData)) {
+        for (const doctor of doctors) {
+          const timingArr = Array.isArray(doctor.timing) ? doctor.timing : [];
+          await prisma.doctorProfile.upsert({
+            where: {
+              voiceAgentId_doctorName: { voiceAgentId, doctorName: doctor.consultant_name },
+            },
+            update: {
+              department: deptName,
+              fee: doctor.fee ?? null,
+              timing: timingArr.length ? timingArr : Prisma.JsonNull,
+              panelTiming: doctor.panel_timing ?? null,
+              coordinatorName: doctor.coordinator_name ?? null,
+              coordinatorContact: doctor.coordinator_contact ?? null,
+              echsCghs: doctor.echs_cghs ?? null,
+              appointmentGivenBy: doctor.appointment_given_by ?? null,
+              notes: doctor.notes ?? null,
+              maxAppointmentsOrRestrictions: doctor.max_appointments_or_restrictions ?? null,
+              keyFeatures: doctor.restrictions ?? null,
+              vehicleType: doctor.designation ?? null,
+              isActive: true,
+            },
+            create: {
+              voiceAgentId,
+              doctorName: doctor.consultant_name,
+              department: deptName,
+              fee: doctor.fee ?? null,
+              timing: timingArr.length ? timingArr : Prisma.JsonNull,
+              panelTiming: doctor.panel_timing ?? null,
+              coordinatorName: doctor.coordinator_name ?? null,
+              coordinatorContact: doctor.coordinator_contact ?? null,
+              echsCghs: doctor.echs_cghs ?? null,
+              appointmentGivenBy: doctor.appointment_given_by ?? null,
+              notes: doctor.notes ?? null,
+              maxAppointmentsOrRestrictions: doctor.max_appointments_or_restrictions ?? null,
+              keyFeatures: doctor.restrictions ?? null,
+              vehicleType: doctor.designation ?? null,
+              isActive: true,
+            },
+          });
+          doctorCount++;
+        }
       }
     }
-    console.log(`  ✅ ${doctorCount} doctors seeded for artemis-demo`);
+    console.log(`  ✅ ${doctorCount} doctors seeded for Artemis and Artemis Demo (same list)`);
   } else {
     console.log("  ⚠️ doctors_data.json not found, skipping doctor seeding");
   }

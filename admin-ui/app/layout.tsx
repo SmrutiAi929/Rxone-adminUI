@@ -3,7 +3,7 @@ import "./globals.css";
 import { Providers } from "@/components/Providers";
 
 export const metadata: Metadata = {
-  title: "Kia VoiceAgent Admin",
+  title: "RxOne VoiceAgent Admin",
   description: "Admin UI for VoiceAgent configuration and usage tracking",
 };
 

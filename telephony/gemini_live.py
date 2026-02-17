@@ -173,6 +173,8 @@ class GeminiLiveSession:
                         "disabled": False,
                         "silence_duration_ms": self.cfg.vad_silence_ms,
                         "prefix_padding_ms": self.cfg.vad_prefix_ms,
+                        "end_of_speech_sensitivity": "END_SENSITIVITY_UNSPECIFIED",
+                        "start_of_speech_sensitivity": "START_SENSITIVITY_UNSPECIFIED",
                     },
                     "activity_handling": self.cfg.activity_handling,
                 },

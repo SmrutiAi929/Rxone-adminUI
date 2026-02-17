@@ -109,6 +109,10 @@ class TelephonySession:
     # Accumulated text for logging (to avoid word-by-word spam)
     _last_logged_speaker: Optional[str] = None
     _accumulated_text: str = ""
+    # Audio flush timeout tracking (for timeout-based flush to reduce latency)
+    last_audio_time: float = field(default_factory=time.time)
+    # Artemis: booking details from capture_booking_details tool (caller_name, patient_name, etc.)
+    captured_booking: Optional[Dict[str, Any]] = None
 
 
 # ────────────────────────────────────────────────────────────────────────────
@@ -252,14 +256,18 @@ def _is_goodbye_message(text: Optional[str]) -> bool:
         "have a great day",
         "have a good day",
         "have a nice day",
-        "din shubh ho",
-        "aapka din shubh",
+        "shubh rahe",           # Hindi: "have a good day" (from GitHub repo)
+        "shubh din",            # Hindi: "good day" (shubh din - what bot actually says)
+        "din shubh",           # Hindi: "good day" (from GitHub repo)
+        "din shubh ho",        # Hindi: "may your day be good"
+        "aapka din shubh",     # Hindi: "your day be good"
         "namaste aur dhanyawad",
         "call karne ke liye dhanyawad",
         "thank you for calling",
         "thanks for calling",
         "goodbye",
         "good bye",
+        "bye",                 # Added from GitHub repo
         "alvida",
     ]
     return any(phrase in normalized for phrase in goodbye_phrases)
@@ -550,12 +558,30 @@ async def send_transfer_event(session: TelephonySession, transfer_number: Option
         return False
 
 
+def is_websocket_open(ws) -> bool:
+    """Check if WebSocket connection is open (works with websockets 16.0)."""
+    try:
+        # Try different methods depending on websockets version
+        if hasattr(ws, 'closed'):
+            return not ws.closed
+        elif hasattr(ws, 'open'):
+            return ws.open
+        elif hasattr(ws, 'close_code'):
+            # If close_code is None, connection is still open
+            return ws.close_code is None
+        else:
+            # Default to assuming open if we can't determine
+            return True
+    except:
+        # If any error checking, assume closed for safety
+        return False
+
+
 async def send_hangup_event(session: TelephonySession, cfg: "Config", reason: str = "Call completed") -> bool:
     """
-    Send hangup command to Waybeo via HTTP API, then close WebSocket.
+    Send hangup/disconnect signal to the telephony client.
     
-    Uses Waybeo's bot-call HTTP endpoint for the hangup command,
-    then closes the WebSocket connection as final cleanup.
+    Uses Exotel call_control hangup method (matching GitHub repo).
     
     Args:
         session: Current telephony session
@@ -563,45 +589,33 @@ async def send_hangup_event(session: TelephonySession, cfg: "Config", reason: st
         reason: Reason for hangup
         
     Returns:
-        True if event sent successfully
+        True if hangup was sent successfully
     """
+    if not is_websocket_open(session.client_ws):
+        return False
+    
     try:
-        # Primary: Use Waybeo HTTP API (correct protocol)
-        api_success = await _waybeo_api_command(session, "hangup_call", cfg)
+        # Exotel: Send call_control hangup to end the call
+        stop_payload = {
+            "type": "call_control",
+            "action": "hangup"
+        }
+        await session.client_ws.send(json.dumps(stop_payload))
+        print(f"[{session.ucid}] 📴 Sent call_control hangup to Exotel: {reason}")
         
-        if api_success:
-            print(f"[{session.ucid}] 📞 Hangup sent via Waybeo API: {reason}")
-        else:
-            # Fallback: Send WebSocket event (legacy)
-            print(f"[{session.ucid}] ⚠️ Waybeo API hangup failed, trying WebSocket fallback...")
-            try:
-                hangup_payload = {
-                    "event": "hangup",
-                    "ucid": session.ucid,
-                    "reason": reason,
-                }
-                await session.client_ws.send(json.dumps(hangup_payload))
-                print(f"[{session.ucid}] 📞 Hangup sent via WebSocket: {reason}")
-            except Exception:
-                pass
+        # Small delay before closing connection
+        await asyncio.sleep(0.5)
         
-        # Give Waybeo time to process the hangup command before closing WS.
-        # If we close WS immediately, Waybeo may not have finished
-        # disconnecting the phone line, and the caller stays connected.
-        await asyncio.sleep(1.0)
-        
-        # Close the WebSocket connection as final cleanup
-        try:
-            if session.client_ws.open:
-                await session.client_ws.close(code=1000, reason=reason)
-                print(f"[{session.ucid}] 📞 WebSocket closed (hangup)")
-        except Exception as close_err:
-            print(f"[{session.ucid}] ⚠️ WebSocket close error: {close_err}")
+        # Close the WebSocket connection
+        print(f"[{session.ucid}] 📴 Closing WebSocket to end Exotel call")
+        await session.client_ws.close(code=1000, reason=reason)
         
         return True
     except Exception as e:
+        print(f"[{session.ucid}] ❌ Error sending hangup: {e}")
         if cfg.DEBUG:
-            print(f"[{session.ucid}] ❌ Failed to send hangup event: {e}")
+            import traceback
+            traceback.print_exc()
         return False
 
 
@@ -613,6 +627,8 @@ AGENT_PROMPTS = {
     "giva": "giva_prompt.txt",  # RxOne - GIVA agent
     "gsdm": "gsdm_prompt.txt",  # RxOne - GSDM agent
     "rova": "rova_prompt.txt",  # RxOne - ROVA agent
+    "artemis": "artemis_demo_prompt.txt",   # Artemis: same instructions as Artemis Demo (01143146492)
+    "artemis-demo": "artemis_demo_prompt.txt",  # Artemis Demo (01140847007)
 }
 
 VALID_AGENTS = set(AGENT_PROMPTS.keys())
@@ -626,6 +642,14 @@ VMN_TO_AGENT_MAP = {
     "+917948222444": "giva",    # GIVA with country code
     "917941057770": "gsdm",     # GSDM without +
     "917948222444": "giva",     # GIVA without +
+    # Artemis: 011 4314 6492 — same instructions/DR/UI as Artemis Demo; only payload user_id/agent_id differ
+    "01143146492": "artemis",
+    "011 4314 6492": "artemis",
+    "+911143146492": "artemis",
+    # Artemis Demo: 01140847007
+    "01140847007": "artemis-demo",
+    "011 4084 7007": "artemis-demo",
+    "+911140847007": "artemis-demo",
 }
 
 # Admin UI API URL for fetching prompts (runs on same VM)
@@ -743,7 +767,7 @@ def _resolve_agent_from_vmn(vmn: Optional[str]) -> Optional[str]:
     
     # Fallback: Check database VMN mappings from Admin UI
     print(f"[telephony] 🔍 Checking database VMN mappings for '{vmn}' (normalized: '{vmn_with_plus}')")
-    for agent_slug in ["giva", "gsdm", "rova", "spotlight"]:
+    for agent_slug in ["giva", "gsdm", "rova", "artemis", "artemis-demo", "spotlight"]:
         config = _fetch_agent_config_from_api(agent_slug)
         if not config:
             continue
@@ -909,7 +933,7 @@ def _extract_transcription(msg: Dict[str, Any], debug: bool = False) -> Optional
     input_trans = server_content.get("inputTranscription", {})
     if input_trans and input_trans.get("text"):
         return {
-            "speaker": "user",
+            "speaker": "customer",
             "text": input_trans["text"],
             "timestamp": _now_ist().isoformat(),
         }
@@ -995,6 +1019,7 @@ async def _audio_sender(
                     }
                     try:
                         await session.client_ws.send(json.dumps(payload))
+                        session.last_audio_time = time.time()  # Update last audio time
                         # Removed verbose Exotel media sending logs
                     except Exception as e:
                         print(f"[{session.ucid}] ❌ Error sending Exotel media: {e}")
@@ -1017,6 +1042,7 @@ async def _audio_sender(
                     }
                     try:
                         await session.client_ws.send(json.dumps(payload))
+                        session.last_audio_time = time.time()  # Update last audio time
                     except Exception as e:
                         print(f"[{session.ucid}] ❌ Error sending Waybeo media: {e}")
 
@@ -1206,15 +1232,19 @@ async def _gemini_reader(
                     print(f"[{session.ucid}] ⏳ Waiting for goodbye message before transfer...")
                     
                 elif func_name == "end_call":
-                    # Trust Gemini's end_call decision if the transfer question
-                    # was asked and the user responded. Gemini heard the actual
-                    # audio and may understand "no" even when transcription is
-                    # garbled (e.g. "nahi" → "आईं"). Only reject if:
-                    #   - Call is too short (already handled above)
-                    #   - Transfer question was never asked AND call < 60s
+                    # RxOne agents (GIVA, GSDM, ROVA, Artemis) don't need transfer questions
+                    # They can end calls naturally when conversation is complete
+                    rxone_agents = ["giva", "gsdm", "rova", "artemis", "artemis-demo"]
+                    is_rxone_agent = session.agent and session.agent.lower() in rxone_agents
+                    
+                    # Trust Gemini's end_call decision:
+                    # - For RxOne agents: Always allow (they don't need transfer questions)
+                    # - For automotive agents: Only allow if transfer question was asked OR call > 60s
                     allow_end = True
-                    if not session.transfer_question_asked_at and call_duration < 60:
-                        allow_end = False
+                    if not is_rxone_agent:
+                        # Automotive agents (Kia, etc.) need transfer question flow
+                        if not session.transfer_question_asked_at and call_duration < 60:
+                            allow_end = False
                     
                     if not allow_end:
                         await _reject_call(
@@ -1241,12 +1271,112 @@ async def _gemini_reader(
                     except Exception as e:
                         print(f"[{session.ucid}] ⚠️ Failed to send function response: {e}")
                     print(f"[{session.ucid}] ⏳ Waiting for goodbye message before hangup...")
+
+                elif func_name == "capture_booking_details":
+                    # Artemis/Artemis Demo: store caller_name, patient_name, age, gender, doctor, date, time
+                    # Caller = person on phone (asked after greeting). Patient = person appointment is for (may be same or different).
+                    session.captured_booking = dict(func_args)
+                    print(
+                        f"[{session.ucid}] 📋 capture_booking_details: caller={session.captured_booking.get('caller_name')}, "
+                        f"patient={session.captured_booking.get('patient_name')}, doctor={session.captured_booking.get('doctor_name')}"
+                    )
+                    try:
+                        await session.gemini.send_function_response(
+                            call_id=func_id,
+                            func_name=func_name,
+                            response={"status": "ok", "message": "Booking details captured successfully."},
+                        )
+                    except Exception as e:
+                        print(f"[{session.ucid}] ⚠️ Failed to send capture_booking_details response: {e}")
+            
+            # ─────────────────────────────────────────────────────────────────
+            # Check for goodbye phrases when output transcription finishes
+            # (GitHub repo approach: immediate detection, don't wait for turnComplete)
+            # ─────────────────────────────────────────────────────────────────
+            server_content = msg.get("serverContent", {})
+            output_transcript = server_content.get("outputTranscription", {})
+            if output_transcript:
+                text = output_transcript.get("text", "")
+                finished = output_transcript.get("finished", False)
+                
+                # Accumulate partial text (append, don't overwrite)
+                if text:
+                    if not hasattr(session, '_current_agent_transcript_buffer'):
+                        session._current_agent_transcript_buffer = []
+                    session._current_agent_transcript_buffer.append(text)
+                
+                # Check for goodbye phrases when transcription finishes
+                if finished and hasattr(session, '_current_agent_transcript_buffer') and session._current_agent_transcript_buffer:
+                    # Get the full bot message
+                    bot_message = "".join(session._current_agent_transcript_buffer).strip()
+                    
+                    if bot_message and not session.hangup_sent and not session.closed:
+                        # Check for goodbye phrases (from GitHub repo)
+                        phrases_to_check = ["bye", "alvida", "shubh rahe", "din shubh", "shubh din", "goodbye", "good bye"]
+                        if any(phrase in bot_message.lower() for phrase in phrases_to_check):
+                            print(f"[{session.ucid}] ✅ GOODBYE DETECTED - Initiating call disconnect!")
+                            print(f"[{session.ucid}] 📝 Bot message: {bot_message}")
+                            
+                            # Set flags to trigger hangup (matching GitHub repo approach)
+                            session.call_ending = True
+                            session.hangup_sent = True
+                            
+                            # IMMEDIATE DISCONNECT: Don't wait for more audio
+                            # Flush current audio buffer first
+                            if session.output_buffer:
+                                # Send remaining audio before disconnect
+                                chunk = session.output_buffer[:]
+                                session.output_buffer = []
+                                if chunk:
+                                    if session.is_exotel:
+                                        chunk_np = np.array(chunk, dtype=np.int16)
+                                        payload_b64 = audio_processor.np_to_exotel_base64(chunk_np)
+                                        payload = {
+                                            "event": "media",
+                                            "stream_sid": session.stream_sid or session.ucid,
+                                            "media": {"payload": payload_b64},
+                                        }
+                                        try:
+                                            await session.client_ws.send(json.dumps(payload))
+                                        except Exception:
+                                            pass
+                                    else:
+                                        payload = {
+                                            "event": "media",
+                                            "type": "media",
+                                            "ucid": session.ucid,
+                                            "data": {
+                                                "samples": chunk,
+                                                "bitsPerSample": 16,
+                                                "sampleRate": cfg.TELEPHONY_SR,
+                                                "channelCount": 1,
+                                                "numberOfFrames": len(chunk),
+                                                "type": "data",
+                                            },
+                                        }
+                                        try:
+                                            await session.client_ws.send(json.dumps(payload))
+                                        except Exception:
+                                            pass
+                                print(f"[{session.ucid}] 📤 Flushed {len(chunk)} samples before disconnect")
+                            
+                            # Wait briefly for audio to play (goodbye message ~1-2 seconds)
+                            print(f"[{session.ucid}] ⏳ Waiting 2 seconds for goodbye audio to play...")
+                            await asyncio.sleep(2.0)
+                            
+                            # Disconnect the call NOW
+                            print(f"[{session.ucid}] 📴 Disconnecting call after goodbye")
+                            await send_hangup_event(session, cfg, "Goodbye detected - call complete")
+                            session.closed = True
+                            return  # Exit the gemini reader immediately
+                    
+                    # Clear buffer after processing finished transcription
+                    session._current_agent_transcript_buffer = []
             
             # ─────────────────────────────────────────────────────────────────
             # Handle turnComplete - if call is ending, NOW trigger hangup
             # This ensures Gemini finishes saying goodbye before we hangup
             # ─────────────────────────────────────────────────────────────────
-            server_content = msg.get("serverContent", {})
             if server_content.get("turnComplete") and not session.hangup_sent:
                 # Flush any accumulated conversation text before processing turnComplete
                 if cfg.LOG_TRANSCRIPTS and session._accumulated_text and session._last_logged_speaker:
@@ -1391,7 +1521,7 @@ async def _gemini_reader(
                 speaker = transcription["speaker"]
                 text = transcription.get("text", "")
 
-                if speaker == "user":
+                if speaker == "customer":
                     session.last_user_text = text
                     session.last_user_at = time.time()
                     # Accumulate user text for language detection at turnComplete
@@ -1467,6 +1597,52 @@ async def _gemini_reader(
                 session.output_buffer.extend(samples_8k[XFADE:])
             else:
                 session.output_buffer.extend(samples_8k)
+            
+            # Timeout-based flush: if we have audio in buffer but haven't sent in 300ms, flush it (reduces latency)
+            if len(session.output_buffer) > 0:
+                time_since_last = time.time() - session.last_audio_time
+                if time_since_last > 0.3:  # 300ms threshold
+                    # Send whatever we have directly to reduce latency
+                    chunk = session.output_buffer[:]
+                    session.output_buffer = []
+                    if chunk:
+                        if session.is_exotel:
+                            # Exotel: send base64-encoded PCM audio
+                            chunk_np = np.array(chunk, dtype=np.int16)
+                            payload_b64 = audio_processor.np_to_exotel_base64(chunk_np)
+                            payload = {
+                                "event": "media",
+                                "stream_sid": session.stream_sid or session.ucid,
+                                "media": {"payload": payload_b64},
+                            }
+                            try:
+                                await session.client_ws.send(json.dumps(payload))
+                                if cfg.DEBUG:
+                                    print(f"[{session.ucid}] 📤 Flushed {len(chunk)} samples (timeout: {time_since_last:.2f}s) - Exotel")
+                            except Exception:
+                                pass
+                        else:
+                            # Waybeo: send samples array
+                            payload = {
+                                "event": "media",
+                                "type": "media",
+                                "ucid": session.ucid,
+                                "data": {
+                                    "samples": chunk,
+                                    "bitsPerSample": 16,
+                                    "sampleRate": cfg.TELEPHONY_SR,
+                                    "channelCount": 1,
+                                    "numberOfFrames": len(chunk),
+                                    "type": "data",
+                                },
+                            }
+                            try:
+                                await session.client_ws.send(json.dumps(payload))
+                                if cfg.DEBUG:
+                                    print(f"[{session.ucid}] 📤 Flushed {len(chunk)} samples (timeout: {time_since_last:.2f}s) - Waybeo")
+                            except Exception:
+                                pass
+                        session.last_audio_time = time.time()
     except Exception as e:
         if cfg.DEBUG:
             print(f"[{session.ucid}] ❌ Gemini reader error: {e}")
@@ -1625,7 +1801,7 @@ async def handle_client(connection):
         enable_input_transcription=True,   # Enable for transcript capture
         enable_output_transcription=True,  # Enable for transcript capture
         vad_silence_ms=300,   # Less aggressive to reduce dropped turns
-        vad_prefix_ms=200,    # Slightly higher prefix for stability
+        vad_prefix_ms=400,    # Higher prefix padding to prevent cutting off speech early
         activity_handling="START_OF_ACTIVITY_INTERRUPTS",
     )
 
@@ -1902,7 +2078,9 @@ async def handle_client(connection):
             print(f" | Caller:NOT_FOUND", end="")
         if session.vmn:
             print(f" | VMN:{session.vmn}", end="")
-        if session.store_code:
+        # Don't print Store code for RxOne agents (giva, gsdm, rova, artemis, artemis-demo)
+        rxone_agents = ["giva", "gsdm", "rova", "artemis", "artemis-demo"]
+        if session.store_code and agent.lower() not in rxone_agents:
             print(f" | Store:{session.store_code}", end="")
         print()  # Newline
         
@@ -2148,7 +2326,7 @@ async def _save_call_data(session: TelephonySession, cfg: Config) -> None:
         agent_config = admin_client.fetch_agent_config(session.agent)
         
         # Determine if this is a RxOne agent
-        rxone_agents = ["giva", "gsdm", "rova", "artemis"]
+        rxone_agents = ["giva", "gsdm", "rova", "artemis", "artemis-demo"]
         is_rxone_agent = session.agent.lower() in rxone_agents
         
         # Use appropriate payload builder
@@ -2159,12 +2337,14 @@ async def _save_call_data(session: TelephonySession, cfg: Config) -> None:
                 # Use RxOnePayloadBuilder for RxOne agents
                 # Normalize phone number to 91 format before passing to payload builder
                 normalized_phone = _normalize_phone_to_91(session.customer_number) if session.customer_number else ""
+                # For artemis and artemis-demo, hos_id should be blank
+                hos_id_value = "" if session.agent in ["artemis", "artemis-demo"] else (session.store_code or "")
                 payload_builder = RxOnePayloadBuilder(
                     user_id=rxone_user_id,
                     agent_id=rxone_agent_id,
                     call_id=session.ucid,
                     phone=normalized_phone or "",
-                    hos_id=session.store_code or "",
+                    hos_id=hos_id_value,
                 )
                 ucid_short = session.ucid[-8:] if len(session.ucid) > 8 else session.ucid
                 print(f"[{ucid_short}] 📋 RxOne Config | user_id: {rxone_user_id} | agent_id: {rxone_agent_id}")
@@ -2262,7 +2442,7 @@ async def _save_call_data(session: TelephonySession, cfg: Config) -> None:
             for entry in transcript_conversation
         )
         user_messages = sum(
-            1 for entry in transcript_conversation if entry.get("speaker") == "user"
+            1 for entry in transcript_conversation if entry.get("speaker") == "customer"
         )
         assistant_messages = sum(
             1 for entry in transcript_conversation if entry.get("speaker") == "agent"
@@ -2370,6 +2550,7 @@ async def _save_call_data(session: TelephonySession, cfg: Config) -> None:
                 summary="",
                 call_start_time=ctx_start,
                 call_end_time=ctx_end,
+                captured_booking=session.captured_booking,
                 language="hi-IN" if detected_language == "hindi" else "en-IN",
                 raw_data={"start_event": session.waybeo_headers.get("start_event") if session.waybeo_headers else None} if session.waybeo_headers else None,
             )
@@ -2411,9 +2592,9 @@ async def _save_call_data(session: TelephonySession, cfg: Config) -> None:
         agent_name = session.agent.upper()
         
         if agent_config:
-            # RxOne webhook: Use single endpoint/auth for all RxOne agents (giva, gsdm, rova, artemis)
+            # RxOne webhook: Use single endpoint/auth for all RxOne agents (giva, gsdm, rova, artemis, artemis-demo)
             # Only agent_id and user_id change per agent
-            rxone_agents = ["giva", "gsdm", "rova", "artemis"]
+            rxone_agents = ["giva", "gsdm", "rova", "artemis", "artemis-demo"]
             is_rxone_agent = session.agent.lower() in rxone_agents
             
             if is_rxone_agent:

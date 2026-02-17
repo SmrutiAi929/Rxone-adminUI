@@ -19,6 +19,13 @@ export async function GET(
           { callId: params.callId },
         ],
       },
+      include: {
+        voiceAgent: {
+          select: {
+            slug: true,
+          },
+        },
+      },
     });
 
     if (!call) {
@@ -28,7 +35,13 @@ export async function GET(
       );
     }
 
-    return NextResponse.json(call);
+    // Add agent slug to response
+    const response = {
+      ...call,
+      agentSlug: call.voiceAgent?.slug || null,
+    };
+
+    return NextResponse.json(response);
   } catch (error) {
     console.error("Error fetching call:", error);
     return NextResponse.json(

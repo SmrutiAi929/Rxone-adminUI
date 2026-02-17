@@ -18,6 +18,11 @@ interface ExtractedData {
   car_model?: string;
   email_id?: string;
   test_drive_interest?: string;
+  caller_name?: string;
+  patient_name?: string;
+  doctor_name?: string;
+  appointment_date?: string;
+  appointment_time?: string;
   confidence_scores?: {
     name_confidence?: number;
     car_confidence?: number;
@@ -64,6 +69,7 @@ interface CallDetail {
   siWebhookResponse?: WebhookResponse;
   waybeoWebhookResponse?: WebhookResponse;
   waybeoHeaders?: Record<string, unknown>;
+  agentSlug?: string | null;
 }
 
 type TabType = "summary" | "extracted" | "waybeoHeaders" | "siPayload" | "waybeoPayload";
@@ -74,6 +80,21 @@ export default function CallDetailPage() {
   const [loading, setLoading] = useState(true);
   const [generatingSentiment, setGeneratingSentiment] = useState(false);
   const [activeTab, setActiveTab] = useState<TabType>("summary");
+  const [agentSlug, setAgentSlug] = useState<string | null>(null);
+
+  // Fetch agent slug from voiceAgentId as fallback
+  useEffect(() => {
+    fetch(`/api/voiceagents/${params.id}`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (data.slug) {
+          setAgentSlug(data.slug);
+        }
+      })
+      .catch(() => {
+        // Ignore errors - will use agentSlug from call data if available
+      });
+  }, [params.id]);
 
   useEffect(() => {
     fetch(`/api/voiceagents/${params.id}/calls/${params.callId}`)
@@ -83,10 +104,27 @@ export default function CallDetailPage() {
           setCall(null);
         } else {
           setCall(data);
+          // Update agentSlug from call data if available (more reliable)
+          if (data.agentSlug) {
+            setAgentSlug(data.agentSlug);
+          }
         }
       })
       .finally(() => setLoading(false));
   }, [params.id, params.callId]);
+
+  // Reset active tab if it's a Waybeo/SI tab but viewing RxOne agent
+  useEffect(() => {
+    const currentSlug = call?.agentSlug || agentSlug;
+    if (currentSlug) {
+      const rxoneAgents = ["artemis", "artemis-demo", "giva", "gsdm", "rova"];
+      const isRxOne = rxoneAgents.includes(currentSlug.toLowerCase());
+      const waybeoTabs: TabType[] = ["siPayload", "waybeoPayload"];
+      if (isRxOne && waybeoTabs.includes(activeTab)) {
+        setActiveTab("summary");
+      }
+    }
+  }, [call?.agentSlug, agentSlug, activeTab]);
 
   const generateSentiment = async () => {
     if (!call) return;
@@ -196,13 +234,23 @@ export default function CallDetailPage() {
     );
   }
 
-  const tabs: { id: TabType; label: string }[] = [
+  // RxOne agents don't use Waybeo/SI - they use RxOne/Exotel
+  const rxoneAgents = ["artemis", "artemis-demo", "giva", "gsdm", "rova"];
+  // Use agentSlug from call data (preferred) or fallback to fetched agentSlug
+  const currentAgentSlug = call?.agentSlug || agentSlug;
+  const isRxOneAgent = currentAgentSlug && rxoneAgents.includes(currentAgentSlug.toLowerCase());
+  
+  const baseTabs: { id: TabType; label: string }[] = [
     { id: "summary", label: "Summary & Sentiment" },
     { id: "extracted", label: "Extracted Data" },
-    { id: "waybeoHeaders", label: "Waybeo Call Data" },
-    { id: "siPayload", label: "SI Payload" },
-    { id: "waybeoPayload", label: "Waybeo Payload" },
   ];
+  
+  const waybeoTabs: { id: TabType; label: string }[] = [
+    { id: "siPayload", label: "RxOne Payload" },
+    { id: "waybeoPayload", label: "Exotel Payload" },
+  ];
+  
+  const tabs: { id: TabType; label: string }[] = isRxOneAgent ? baseTabs : [...baseTabs, ...waybeoTabs];
 
   return (
     <div className="space-y-6">
@@ -333,57 +381,124 @@ export default function CallDetailPage() {
         {/* Extracted Data Tab */}
         {activeTab === "extracted" && (
           <Card className="p-6">
-            <h3 className="text-sm font-semibold text-slate-900 mb-4">Extracted Sales Data</h3>
+            <h3 className="text-sm font-semibold text-slate-900 mb-4">
+              {call.agentSlug && ["artemis", "artemis-demo"].includes(call.agentSlug.toLowerCase())
+                ? "Extracted Appointment Data"
+                : "Extracted Sales Data"}
+            </h3>
             {call.extractedData ? (
               <div className="space-y-4">
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
-                    <div className="flex items-center justify-between mb-1">
-                      <p className="text-xs font-medium text-slate-500 uppercase">Customer Name</p>
-                      {getConfidenceBadge(call.extractedData.confidence_scores?.name_confidence)}
-                    </div>
-                    <p className="text-lg font-semibold text-slate-900">
-                      {call.extractedData.full_name || (
-                        <span className="text-slate-400 font-normal">Not captured</span>
-                      )}
-                    </p>
-                  </div>
+                  {call.agentSlug && ["artemis", "artemis-demo"].includes(call.agentSlug.toLowerCase()) ? (
+                    <>
+                      {/* Healthcare fields for Artemis/Artemis Demo */}
+                      <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
+                        <div className="flex items-center justify-between mb-1">
+                          <p className="text-xs font-medium text-slate-500 uppercase">Caller Name</p>
+                        </div>
+                        <p className="text-lg font-semibold text-slate-900">
+                          {call.extractedData.caller_name || (
+                            <span className="text-slate-400 font-normal">Not captured</span>
+                          )}
+                        </p>
+                      </div>
 
-                  <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
-                    <div className="flex items-center justify-between mb-1">
-                      <p className="text-xs font-medium text-slate-500 uppercase">Car Model</p>
-                      {getConfidenceBadge(call.extractedData.confidence_scores?.car_confidence)}
-                    </div>
-                    <p className="text-lg font-semibold text-slate-900">
-                      {call.extractedData.car_model || (
-                        <span className="text-slate-400 font-normal">Not captured</span>
-                      )}
-                    </p>
-                  </div>
+                      <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
+                        <div className="flex items-center justify-between mb-1">
+                          <p className="text-xs font-medium text-slate-500 uppercase">Patient Name</p>
+                        </div>
+                        <p className="text-lg font-semibold text-slate-900">
+                          {call.extractedData.patient_name || (
+                            <span className="text-slate-400 font-normal">Not captured</span>
+                          )}
+                        </p>
+                      </div>
 
-                  <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
-                    <div className="flex items-center justify-between mb-1">
-                      <p className="text-xs font-medium text-slate-500 uppercase">Email ID</p>
-                      {getConfidenceBadge(call.extractedData.confidence_scores?.email_confidence)}
-                    </div>
-                    <p className="text-lg font-semibold text-slate-900">
-                      {call.extractedData.email_id || (
-                        <span className="text-slate-400 font-normal">Not captured</span>
-                      )}
-                    </p>
-                  </div>
+                      <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
+                        <div className="flex items-center justify-between mb-1">
+                          <p className="text-xs font-medium text-slate-500 uppercase">Doctor Name</p>
+                        </div>
+                        <p className="text-lg font-semibold text-slate-900">
+                          {call.extractedData.doctor_name || (
+                            <span className="text-slate-400 font-normal">Not captured</span>
+                          )}
+                        </p>
+                      </div>
 
-                  <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
-                    <div className="flex items-center justify-between mb-1">
-                      <p className="text-xs font-medium text-slate-500 uppercase">Test Drive Interest</p>
-                      {getConfidenceBadge(call.extractedData.confidence_scores?.test_drive_confidence)}
-                    </div>
-                    <p className="text-lg font-semibold text-slate-900">
-                      {call.extractedData.test_drive_interest || (
-                        <span className="text-slate-400 font-normal">Not captured</span>
-                      )}
-                    </p>
-                  </div>
+                      <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
+                        <div className="flex items-center justify-between mb-1">
+                          <p className="text-xs font-medium text-slate-500 uppercase">Appointment Date</p>
+                        </div>
+                        <p className="text-lg font-semibold text-slate-900">
+                          {call.extractedData.appointment_date || (
+                            <span className="text-slate-400 font-normal">Not captured</span>
+                          )}
+                        </p>
+                      </div>
+
+                      <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
+                        <div className="flex items-center justify-between mb-1">
+                          <p className="text-xs font-medium text-slate-500 uppercase">Appointment Time</p>
+                        </div>
+                        <p className="text-lg font-semibold text-slate-900">
+                          {call.extractedData.appointment_time || (
+                            <span className="text-slate-400 font-normal">Not captured</span>
+                          )}
+                        </p>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      {/* Automotive fields for other agents */}
+                      <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
+                        <div className="flex items-center justify-between mb-1">
+                          <p className="text-xs font-medium text-slate-500 uppercase">Customer Name</p>
+                          {getConfidenceBadge(call.extractedData.confidence_scores?.name_confidence)}
+                        </div>
+                        <p className="text-lg font-semibold text-slate-900">
+                          {call.extractedData.full_name || (
+                            <span className="text-slate-400 font-normal">Not captured</span>
+                          )}
+                        </p>
+                      </div>
+
+                      <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
+                        <div className="flex items-center justify-between mb-1">
+                          <p className="text-xs font-medium text-slate-500 uppercase">Car Model</p>
+                          {getConfidenceBadge(call.extractedData.confidence_scores?.car_confidence)}
+                        </div>
+                        <p className="text-lg font-semibold text-slate-900">
+                          {call.extractedData.car_model || (
+                            <span className="text-slate-400 font-normal">Not captured</span>
+                          )}
+                        </p>
+                      </div>
+
+                      <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
+                        <div className="flex items-center justify-between mb-1">
+                          <p className="text-xs font-medium text-slate-500 uppercase">Email ID</p>
+                          {getConfidenceBadge(call.extractedData.confidence_scores?.email_confidence)}
+                        </div>
+                        <p className="text-lg font-semibold text-slate-900">
+                          {call.extractedData.email_id || (
+                            <span className="text-slate-400 font-normal">Not captured</span>
+                          )}
+                        </p>
+                      </div>
+
+                      <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
+                        <div className="flex items-center justify-between mb-1">
+                          <p className="text-xs font-medium text-slate-500 uppercase">Test Drive Interest</p>
+                          {getConfidenceBadge(call.extractedData.confidence_scores?.test_drive_confidence)}
+                        </div>
+                        <p className="text-lg font-semibold text-slate-900">
+                          {call.extractedData.test_drive_interest || (
+                            <span className="text-slate-400 font-normal">Not captured</span>
+                          )}
+                        </p>
+                      </div>
+                    </>
+                  )}
                 </div>
 
                 {call.extractedData.overall_status && (
@@ -403,8 +518,8 @@ export default function CallDetailPage() {
           </Card>
         )}
 
-        {/* Waybeo Call Data Tab */}
-        {activeTab === "waybeoHeaders" && (
+        {/* Waybeo Call Data Tab - Only for non-RxOne agents */}
+        {activeTab === "waybeoHeaders" && !isRxOneAgent && (
           <Card className="p-6">
             {call.waybeoHeaders && Object.keys(call.waybeoHeaders).length > 0 ? (
               (() => {
@@ -544,10 +659,10 @@ export default function CallDetailPage() {
           </Card>
         )}
 
-        {/* SI Payload Tab */}
-        {activeTab === "siPayload" && (
+        {/* RxOne Payload Tab - Only for non-RxOne agents */}
+        {activeTab === "siPayload" && !isRxOneAgent && (
           <Card className="p-6">
-            <h3 className="text-sm font-semibold text-slate-900 mb-4">SI Payload (Sent to Webhook)</h3>
+            <h3 className="text-sm font-semibold text-slate-900 mb-4">RxOne Payload (Sent to Webhook)</h3>
             {call.payloadJson ? (
               <div className="bg-slate-900 rounded-lg p-4 overflow-x-auto">
                 <pre className="text-sm text-slate-100 font-mono whitespace-pre-wrap">
@@ -556,13 +671,13 @@ export default function CallDetailPage() {
               </div>
             ) : (
               <p className="text-slate-400 text-center py-8">
-                No SI payload available for this call.
+                No RxOne payload available for this call.
               </p>
             )}
 
-            {/* SI Webhook API Response */}
+            {/* RxOne Webhook API Response */}
             <div className="mt-6 pt-6 border-t border-slate-200">
-              <h4 className="text-sm font-semibold text-slate-900 mb-3">SI Webhook API Response</h4>
+              <h4 className="text-sm font-semibold text-slate-900 mb-3">RxOne Webhook API Response</h4>
               {call.siWebhookResponse ? (
                 <div className={`rounded-lg border ${
                   call.siWebhookResponse.success
@@ -595,7 +710,7 @@ export default function CallDetailPage() {
                 </div>
               ) : (
                 <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 text-center">
-                  <p className="text-slate-400 text-sm">No SI webhook response recorded.</p>
+                  <p className="text-slate-400 text-sm">No RxOne webhook response recorded.</p>
                 </div>
               )}
             </div>
@@ -613,8 +728,8 @@ export default function CallDetailPage() {
           </Card>
         )}
 
-        {/* Waybeo Payload Tab */}
-        {activeTab === "waybeoPayload" && (
+        {/* Waybeo Payload Tab - Only for non-RxOne agents */}
+        {activeTab === "waybeoPayload" && !isRxOneAgent && (
           <Card className="p-6">
             <h3 className="text-sm font-semibold text-slate-900 mb-4">Waybeo Payload (Sent to Webhook)</h3>
             {call.waybeoPayloadJson ? (
@@ -625,13 +740,13 @@ export default function CallDetailPage() {
               </div>
             ) : (
               <p className="text-slate-400 text-center py-8">
-                No Waybeo payload available for this call.
+                No Exotel payload available for this call.
               </p>
             )}
 
-            {/* Waybeo Webhook API Response */}
+            {/* Exotel Webhook API Response */}
             <div className="mt-6 pt-6 border-t border-slate-200">
-              <h4 className="text-sm font-semibold text-slate-900 mb-3">Waybeo Webhook API Response</h4>
+              <h4 className="text-sm font-semibold text-slate-900 mb-3">Exotel Webhook API Response</h4>
               {call.waybeoWebhookResponse ? (
                 <div className={`rounded-lg border ${
                   call.waybeoWebhookResponse.success
@@ -664,7 +779,7 @@ export default function CallDetailPage() {
                 </div>
               ) : (
                 <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 text-center">
-                  <p className="text-slate-400 text-sm">No Waybeo webhook response recorded.</p>
+                  <p className="text-slate-400 text-sm">No Exotel webhook response recorded.</p>
                 </div>
               )}
             </div>

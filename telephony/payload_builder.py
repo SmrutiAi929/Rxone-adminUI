@@ -25,6 +25,54 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 
+def _parse_doctor_name(doctor_name: Optional[str]) -> Dict[str, str]:
+    """
+    Parse doctor name string into structured format:
+    {
+        "title": "Dr.",
+        "first_name": "Amit",
+        "middle_name": "",
+        "last_name": "Kumar"
+    }
+    """
+    if not doctor_name or not doctor_name.strip():
+        return {
+            "title": "",
+            "first_name": "",
+            "middle_name": "",
+            "last_name": ""
+        }
+    
+    name = doctor_name.strip()
+    
+    # Extract title (Dr., Dr, etc.)
+    title = ""
+    if name.lower().startswith("dr."):
+        title = "Dr."
+        name = name[3:].strip()
+    elif name.lower().startswith("dr"):
+        title = "Dr."
+        name = name[2:].strip()
+    
+    # Split name into parts
+    parts = name.split()
+    
+    if len(parts) == 0:
+        return {"title": title, "first_name": "", "middle_name": "", "last_name": ""}
+    elif len(parts) == 1:
+        return {"title": title, "first_name": parts[0], "middle_name": "", "last_name": ""}
+    elif len(parts) == 2:
+        return {"title": title, "first_name": parts[0], "middle_name": "", "last_name": parts[1]}
+    else:
+        # 3+ parts: first, middle(s), last
+        return {
+            "title": title,
+            "first_name": parts[0],
+            "middle_name": " ".join(parts[1:-1]),
+            "last_name": parts[-1]
+        }
+
+
 # Customer name mapping for agents
 AGENT_CUSTOMER_NAMES = {
     "spotlight": "Kia",
@@ -384,13 +432,22 @@ class RxOnePayloadBuilder:
         if time_match:
             appt_time = time_match.group(1).strip()
 
+        # Capitalize gender if present
+        if gender:
+            gender = gender.capitalize()
+        
         return {
             "patient_name": patient_name,
             "age": age,
             "gender": gender,
             "doc_id": "",
             "hos_id": self.hos_id,
-            "doctor": None, # Complex to extract via regex
+            "doctor": {
+                "title": "",
+                "first_name": "",
+                "middle_name": "",
+                "last_name": ""
+            },
             "appointment_date": appt_date,
             "appointment_time": appt_time,
             "additional_notes": ""
@@ -493,11 +550,44 @@ class RxOnePayloadBuilder:
         if duration < 20: # Short calls might be abandoned
             call_outcome = "abandoned"
 
-        # Booking details (Tool Call vs Regex Fallback)
+        # Booking details: from capture_booking_details tool (caller_name, patient_name, etc.) or regex fallback
+        # appointment_booking_details should only have patient_name (not caller_name)
         if captured_booking:
-            booking_details = captured_booking
+            # Tool provides: caller_name, patient_name, patient_age, patient_gender, appointment_date,
+            # appointment_time, doctor_name, department, reason_for_visit (optional)
+            # Caller = person on phone (asked after greeting). Patient = person appointment is for (may be same or different).
+            doctor_name_str = (captured_booking.get("doctor_name") or "").strip() or None
+            patient_gender = (captured_booking.get("patient_gender") or "").strip() or None
+            # Capitalize gender: male -> Male, female -> Female
+            if patient_gender:
+                patient_gender = patient_gender.capitalize()
+            
+            booking_details = {
+                "patient_name": (captured_booking.get("patient_name") or "").strip() or None,
+                "age": captured_booking.get("patient_age"),
+                "gender": patient_gender,
+                "doc_id": "",
+                "hos_id": self.hos_id,
+                "doctor": _parse_doctor_name(doctor_name_str) if doctor_name_str else {
+                    "title": "",
+                    "first_name": "",
+                    "middle_name": "",
+                    "last_name": ""
+                },
+                "appointment_date": (captured_booking.get("appointment_date") or "").strip() or None,
+                "appointment_time": (captured_booking.get("appointment_time") or "").strip() or None,
+                "additional_notes": (captured_booking.get("reason_for_visit") or "").strip() or "",
+            }
+            # Store caller_name separately for top-level payload
+            caller_name_from_booking = (captured_booking.get("caller_name") or "").strip() or None
         else:
             booking_details = self.extract_appointment_details(transcript_segments)
+            # Regex fallback has no caller_name; will use patient_name for top-level caller_name
+            caller_name_from_booking = None
+
+        # Top-level: only caller_name (person on phone)
+        # Use caller_name from captured_booking if available, otherwise fallback to patient_name
+        caller_name = caller_name_from_booking if caller_name_from_booking else (booking_details.get("patient_name") or "User")
 
         # Don't send ws_headers to webhook (internal/infra details; privacy).
         # Keep start_event only if present (call context: from, to, call_sid, agent).
@@ -507,7 +597,7 @@ class RxOnePayloadBuilder:
             "user_id": self.user_id,
             "agent_id": self.agent_id,
             "call_sid": self.call_id,
-            "caller_name": booking_details.get("patient_name") or "User",
+            "caller_name": caller_name,
             "phone": self.phone,
             "email": None,
             "interaction_type": "call",
