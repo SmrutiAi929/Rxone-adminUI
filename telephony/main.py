@@ -428,9 +428,20 @@ def _detect_language(text: str) -> tuple:
 
 
 def _detect_agent_language(text: str) -> str:
-    """Detect which language the agent is speaking from accumulated turn text."""
+    """
+    Detect which language the agent is speaking from accumulated turn text.
+    Agent output is often in Devanagari script (e.g. आप किस तरह की मदद चाहते हैं?).
+    If we only check Romanized _HINDI_WORDS we wrongly classify Devanagari as 'english'
+    and trigger false language correction + buffer clear → skipped words.
+    """
     if not text or not text.strip():
         return "unknown"
+
+    # Devanagari script (Hindi, etc.): U+0900–U+097F
+    devanagari_chars = sum(1 for c in text if "\u0900" <= c <= "\u097F")
+    total_chars = len([c for c in text if c.strip()])
+    if total_chars > 0 and (devanagari_chars / total_chars) >= 0.15:
+        return "hindi"
 
     words = [w.strip(".,!?;:\"'()").lower() for w in text.split() if len(w.strip(".,!?;:\"'()")) > 1]
     if not words:
@@ -438,11 +449,9 @@ def _detect_agent_language(text: str) -> str:
 
     hindi_count = sum(1 for w in words if w in _HINDI_WORDS)
     total = len(words)
-
     if total == 0:
         return "unknown"
 
-    # If 20%+ of agent's words are Hindi → speaking Hindi
     if hindi_count / total >= 0.20:
         return "hindi"
     return "english"
@@ -1296,8 +1305,13 @@ async def _gemini_reader(
                             )
                         session.language_state = user_lang
 
-                    # Check for mismatch: agent spoke wrong language
-                    if (
+                    # Check for mismatch: agent spoke wrong language.
+                    # Skip for GSDM/GIVA/ROVA/Artemis — injection causes Gemini to send
+                    # "interrupted", we clear the buffer, and agent speech gets cut off
+                    # (false positives when agent speaks Devanagari Hindi).
+                    if session.agent and session.agent.lower() in CLEAR_SPEECH_AGENTS:
+                        pass  # No language correction for these agents; avoid false interrupts
+                    elif (
                         agent_lang != "unknown"
                         and session.language_state != agent_lang
                     ):
@@ -1307,10 +1321,6 @@ async def _gemini_reader(
                             f"Agent spoke={agent_lang}. Injecting correction."
                         )
                         session.language_correction_pending = True
-                        # NOTE: Do NOT suppress audio. Gemini re-generates the question
-                        # in the correct language, and that audio SHOULD be played.
-                        # Buffer clearing (on interrupted event) already stops the
-                        # wrong-language audio mid-sentence.
                         try:
                             await session.gemini.inject_language_context(
                                 session.language_state
@@ -1318,7 +1328,6 @@ async def _gemini_reader(
                         except Exception as e:
                             print(f"[{session.ucid}] ⚠️ Language injection failed: {e}")
                             session.language_correction_pending = False
-                        # Reset text and skip call-end logic for this turn
                         session.current_turn_agent_text = ""
                         session.current_turn_user_text = ""
                         continue

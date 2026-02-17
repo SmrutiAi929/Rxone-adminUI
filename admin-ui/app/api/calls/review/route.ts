@@ -1,19 +1,27 @@
 import { NextRequest, NextResponse } from "next/server";
+import { ReviewStatus } from "@prisma/client";
 import { prisma } from "@/src/lib/prisma";
+
+const REVIEW_STATUS_VALUES: ReviewStatus[] = ["PENDING", "IN_REVIEW", "REVIEWED", "NO_ISSUES"];
 
 export async function GET(request: NextRequest) {
   try {
     const searchParams = request.nextUrl.searchParams;
     const voiceAgentId = searchParams.get("voiceAgentId") || undefined;
-    const status = searchParams.get("status") as "PENDING" | "IN_REVIEW" | "REVIEWED" | undefined;
+    const statusParam = searchParams.get("status");
+    const status = REVIEW_STATUS_VALUES.includes(statusParam as ReviewStatus)
+      ? (statusParam as ReviewStatus)
+      : undefined;
     const page = parseInt(searchParams.get("page") || "1");
     const limit = parseInt(searchParams.get("limit") || "20");
     const skip = (page - 1) * limit;
 
-    const where: { voiceAgentId?: string; reviewStatus?: { in: string[] } } = {
-      reviewStatus: status ? { in: [status] } : { in: ["PENDING", "IN_REVIEW"] },
+    const where = {
+      ...(voiceAgentId && { voiceAgentId }),
+      reviewStatus: status
+        ? { in: [status] as ReviewStatus[] }
+        : { in: ["PENDING", "IN_REVIEW"] as ReviewStatus[] },
     };
-    if (voiceAgentId) where.voiceAgentId = voiceAgentId;
 
     const [calls, totalCount] = await Promise.all([
       prisma.callSession.findMany({
@@ -36,19 +44,19 @@ export async function GET(request: NextRequest) {
         const keyResponse = (item.key_response as string) ?? "";
         const attempts = (item.attempts as number) ?? 1;
         const remarks = (item.remarks as string) ?? null;
-        const needsReview =
-          !keyResponse?.trim() || (attempts as number) > 1 || (remarks && remarks !== "verified");
+        const needsReview: boolean =
+          !keyResponse?.trim() || attempts > 1 || !!(remarks && remarks !== "verified");
         return {
           fieldName: item.key_value,
           fieldLabel: item.key_label,
           value: keyResponse,
-          attempts: attempts as number,
+          attempts,
           attemptsDetails: item.attempts_details ?? null,
           remarks,
           needsReview,
         };
       });
-      const fieldsNeedingReview = fields.filter((f: { needsReview: boolean }) => f.needsReview).length;
+      const fieldsNeedingReview = fields.filter((f) => f.needsReview).length;
       const totalFields = fields.length;
       const dataQualityScore =
         totalFields > 0 ? Math.round(((totalFields - fieldsNeedingReview) / totalFields) * 100) : 0;

@@ -1,4 +1,4 @@
-import { PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import * as fs from "fs";
 import * as path from "path";
@@ -1057,7 +1057,7 @@ async function main() {
           update: {
             department: deptName,
             fee: doctor.fee ?? null,
-            timing: timingArr.length ? timingArr : null,
+            timing: timingArr.length ? timingArr : Prisma.JsonNull,
             panelTiming: doctor.panel_timing ?? null,
             coordinatorName: doctor.coordinator_name ?? null,
             coordinatorContact: doctor.coordinator_contact ?? null,
@@ -1074,7 +1074,7 @@ async function main() {
             doctorName: doctor.consultant_name,
             department: deptName,
             fee: doctor.fee ?? null,
-            timing: timingArr.length ? timingArr : null,
+            timing: timingArr.length ? timingArr : Prisma.JsonNull,
             panelTiming: doctor.panel_timing ?? null,
             coordinatorName: doctor.coordinator_name ?? null,
             coordinatorContact: doctor.coordinator_contact ?? null,

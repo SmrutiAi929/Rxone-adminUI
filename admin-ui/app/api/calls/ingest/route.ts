@@ -103,7 +103,7 @@ interface SIPayload {
   waybeo_headers?: Record<string, string>;
 }
 
-// RxOne payload shape (telephony sends this to ingest; we normalize to SIPayload)
+// RxOne payload shape (telephony sends this to ingest; we normalize to internal IngestPayload shape)
 interface RxOnePayload {
   call_sid: string;
   agent_id: string;
@@ -116,6 +116,11 @@ interface RxOnePayload {
   caller_name?: string;
   transcript?: { summary?: string; segments?: Array<{ speaker: string; text: string; timestamp?: string }> };
   meta?: { language?: string; [k: string]: unknown };
+  summary?: string;
+  sentiment?: "POSITIVE" | "NEUTRAL" | "NEGATIVE";
+  sentimentScore?: number;
+  si_webhook_response?: { success: boolean; status_code: number; response_body: string };
+  waybeo_webhook_response?: { success: boolean; status_code: number; response_body: string };
   [k: string]: unknown;
 }
 
@@ -123,10 +128,10 @@ function isRxOnePayload(body: Record<string, unknown>): body is RxOnePayload {
   return typeof (body as RxOnePayload).call_sid === "string" && typeof (body as RxOnePayload).agent_id === "string";
 }
 
-/** Map RxOne payload to SI-shaped payload so existing ingest logic works. */
+/** Map RxOne payload to internal ingest shape (same shape as SIPayload so one pipeline works). */
 function normalizeRxOneToSI(body: RxOnePayload): SIPayload {
   const segments = body.transcript?.segments ?? [];
-  const transcript: TranscriptEntry[] = segments.map((seg, i) => ({
+  const transcript: TranscriptEntry[] = segments.map((seg) => ({
     timestamp: (seg as { timestamp?: string }).timestamp ?? "",
     speaker: seg.speaker ?? "user",
     text: seg.text ?? "",
@@ -140,19 +145,19 @@ function normalizeRxOneToSI(body: RxOnePayload): SIPayload {
   return {
     call_ref_id: body.call_sid,
     agent_slug: undefined,
-    customer_name: undefined,
-    customer_number: body.phone ?? null,
+    customer_name: body.caller_name ?? undefined,
+    customer_number: body.phone ?? undefined,
     start_time: body.call_start_time ?? undefined,
     end_time: body.call_end_time ?? undefined,
     duration: body.call_duration_seconds ?? undefined,
     completion_status,
     response_data: [],
     transcript,
-    summary: (body as SIPayload).summary,
-    sentiment: (body as SIPayload).sentiment,
-    sentimentScore: (body as SIPayload).sentimentScore,
-    si_webhook_response: (body as SIPayload).si_webhook_response,
-    waybeo_webhook_response: (body as SIPayload).waybeo_webhook_response,
+    summary: body.summary,
+    sentiment: body.sentiment,
+    sentimentScore: body.sentimentScore,
+    si_webhook_response: body.si_webhook_response,
+    waybeo_webhook_response: body.waybeo_webhook_response,
   };
 }
 
