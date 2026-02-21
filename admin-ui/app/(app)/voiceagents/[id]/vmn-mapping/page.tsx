@@ -133,7 +133,7 @@ export default function VmnMappingPage() {
           <div className="flex-1">
             <h2 className="text-lg font-semibold text-slate-900">VMN to Store Code Mapping</h2>
             <p className="text-sm text-slate-500 mt-1">
-              Map Virtual Mobile Numbers (VMN) to dealer/store codes. When a customer dials a Kia
+              Map Virtual Mobile Numbers (VMN) to store codes. When a customer dials an inbound
               number, the store code is automatically derived from this mapping.
             </p>
           </div>
@@ -180,7 +180,7 @@ export default function VmnMappingPage() {
                   required
                 />
                 <p className="mt-1 text-xs text-slate-400">
-                  The Kia number customers dial (include country code)
+                  The inbound number customers dial (include country code)
                 </p>
               </div>
               <div>

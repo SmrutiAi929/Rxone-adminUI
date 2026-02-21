@@ -5,11 +5,11 @@ import { Prisma } from "@prisma/client";
 /**
  * POST /api/calls/ingest
  * 
- * Receives and stores the SI webhook payload format.
+ * Receives and stores the RxOne / SI webhook payload format.
  * This endpoint should be called by the webhook service after generating
  * the payload, so the data is available in the admin UI for analytics.
  * 
- * Expected payload format (SI Webhook format):
+ * Expected payload format (RxOne / SI Webhook format):
  * {
  *   "id": "bot_...",
  *   "call_ref_id": "...",
@@ -81,7 +81,7 @@ interface SIPayload {
     time?: string;
     action?: string;
   };
-  // Waybeo payload and call control event (new in v0.6)
+  // Exotel payload and call control event (new in v0.6)
   waybeo_payload?: Record<string, unknown>;
   call_control_event?: CallControlEvent;
   // Webhook responses (new in v0.7)
@@ -99,7 +99,7 @@ interface SIPayload {
   summary?: string;
   sentiment?: "POSITIVE" | "NEUTRAL" | "NEGATIVE";
   sentimentScore?: number;
-  // Waybeo headers received at call start (contains callid, caller number, store code)
+  // Exotel/telephony headers received at call start (contains callid, caller number, store code)
   waybeo_headers?: Record<string, string>;
   // Appointment booking details for healthcare agents (RxOne)
   appointment_booking_details?: {
@@ -151,14 +151,37 @@ function isRxOnePayload(body: Record<string, unknown>): body is RxOnePayload {
   return typeof (body as RxOnePayload).call_sid === "string" && typeof (body as RxOnePayload).agent_id === "string";
 }
 
-/** Map RxOne payload to internal ingest shape (same shape as SIPayload so one pipeline works). */
-function normalizeRxOneToSI(body: RxOnePayload): SIPayload {
-  const segments = body.transcript?.segments ?? [];
-  const transcript: TranscriptEntry[] = segments.map((seg) => ({
-    timestamp: (seg as { timestamp?: string }).timestamp ?? "",
+/** Map a segment or conversation entry to TranscriptEntry */
+function toTranscriptEntry(seg: { speaker?: string; text?: string; timestamp?: string }): TranscriptEntry {
+  return {
+    timestamp: seg.timestamp ?? "",
     speaker: seg.speaker ?? "user",
     text: seg.text ?? "",
-  }));
+  };
+}
+
+/** Map RxOne payload to internal ingest shape (same shape as SIPayload so one pipeline works). */
+function normalizeRxOneToSI(body: RxOnePayload): SIPayload {
+  // Telephony may send transcript as: array (raw conversation), { segments: [...] }, or JSON string
+  let rawTranscript = body.transcript as
+    | { summary?: string; segments?: Array<{ speaker?: string; text?: string; timestamp?: string }> }
+    | Array<{ speaker?: string; text?: string; timestamp?: string }>
+    | string
+    | undefined;
+  if (typeof rawTranscript === "string") {
+    try {
+      rawTranscript = JSON.parse(rawTranscript) as typeof rawTranscript;
+    } catch {
+      rawTranscript = undefined;
+    }
+  }
+  const segments = Array.isArray(rawTranscript)
+    ? rawTranscript
+    : (rawTranscript && typeof rawTranscript === "object" ? (rawTranscript as { segments?: unknown[] }).segments : undefined);
+  const segmentList = Array.isArray(segments) ? segments : [];
+  const transcript: TranscriptEntry[] = segmentList.map((seg) =>
+    toTranscriptEntry(seg as { speaker?: string; text?: string; timestamp?: string })
+  );
 
   const callOutcome = (body.call_outcome ?? "").toLowerCase();
   let completion_status = "partial";
@@ -167,7 +190,7 @@ function normalizeRxOneToSI(body: RxOnePayload): SIPayload {
 
   return {
     call_ref_id: body.call_sid,
-    agent_slug: undefined,
+    agent_slug: typeof (body as Record<string, unknown>).agent_slug === "string" ? (body as Record<string, unknown>).agent_slug as string : undefined,
     customer_name: body.caller_name ?? undefined,
     customer_number: body.phone ?? undefined,
     start_time: body.call_start_time ?? undefined,
@@ -255,12 +278,12 @@ async function generateSummaryAndSentiment(transcript: TranscriptEntry[], callId
             {
               parts: [
                 {
-                  text: `Analyze the following customer service call transcript from an automotive dealership VoiceAgent.
+                  text: `Analyze the following voice agent call transcript.
 
 Provide:
-1. Overall sentiment (POSITIVE, NEUTRAL, or NEGATIVE) based on customer satisfaction
+1. Overall sentiment (POSITIVE, NEUTRAL, or NEGATIVE) based on caller/customer satisfaction
 2. Sentiment score from 0.0 to 1.0 (0.0 = very negative, 0.5 = neutral, 1.0 = very positive)
-3. A concise 2-3 sentence summary of the call covering: what the customer wanted, what information was exchanged, and the outcome
+3. A concise 2-3 sentence summary of the call: what the caller wanted, what information was exchanged, and the outcome
 
 TRANSCRIPT:
 ${conversationText}
@@ -328,6 +351,8 @@ export async function POST(request: NextRequest) {
     if (isRxOnePayload(body)) {
       rxoneAgentId = body.agent_id;
       payload = normalizeRxOneToSI(body);
+      const hasPregen = !!(payload.summary ?? payload.sentiment);
+      console.log(`[Ingest] RxOne payload ${payload.call_ref_id}: transcript=${payload.transcript?.length ?? 0} entries, pre-generated summary=${hasPregen}`);
     } else {
       payload = body as unknown as SIPayload;
       if (!payload.call_ref_id) {
@@ -404,6 +429,8 @@ export async function POST(request: NextRequest) {
       doctor_name?: string;
       appointment_date?: string;
       appointment_time?: string;
+      scheme_name?: string; // For GIVA
+      skill_program?: string; // For GSDM
     };
     
     if (isHealthcareAgent && payload.appointment_booking_details) {
@@ -432,23 +459,32 @@ export async function POST(request: NextRequest) {
         appointment_date: booking.appointment_date || undefined,
         appointment_time: booking.appointment_time || undefined,
       };
+    } else if (isRxOnePayload(body)) {
+      // For RxOne agents (GIVA, GSDM, etc.), extract from payload fields
+      const rxoneBody = body as RxOnePayload;
+      extractedData = {
+        caller_name: rxoneBody.caller_name || undefined,
+        // Try to extract scheme_name for GIVA from meta or other fields
+        scheme_name: agentSlug?.toLowerCase() === "giva" 
+          ? (rxoneBody.meta?.scheme_name as string || rxoneBody.appointment_booking_details?.scheme_name as string || undefined)
+          : undefined,
+        // Try to extract skill_program for GSDM
+        skill_program: agentSlug?.toLowerCase() === "gsdm"
+          ? (rxoneBody.meta?.skill_program as string || rxoneBody.meta?.program_name as string || undefined)
+          : undefined,
+      };
     } else {
-      // For RxOne payloads we do NOT use automotive extraction fields (model/email/test_drive).
-      // Keep them ONLY for non-RxOne / automotive SI agents.
-      if (isRxOnePayload(body)) {
-        extractedData = {};
-      } else {
-        extractedData = {
-          full_name: getResponseValue(payload.response_data, "name") || undefined,
-          car_model: getResponseValue(payload.response_data, "model") || undefined,
-          email_id: getResponseValue(payload.response_data, "email") || undefined,
-          test_drive_interest: getResponseValue(payload.response_data, "test_drive") || undefined,
-        };
-      }
+      // For non-RxOne / automotive SI agents
+      extractedData = {
+        full_name: getResponseValue(payload.response_data, "name") || undefined,
+        car_model: getResponseValue(payload.response_data, "model") || undefined,
+        email_id: getResponseValue(payload.response_data, "email") || undefined,
+        test_drive_interest: getResponseValue(payload.response_data, "test_drive") || undefined,
+      };
     }
 
-    // Build clean SI payload (strip out Admin UI internal fields like waybeo_payload, webhook responses)
-    // This is the exact payload that was sent to the SI webhook endpoint
+    // Build clean RxOne payload (strip out Admin UI internal fields like waybeo_payload, webhook responses)
+    // This is the exact payload that was sent to the RxOne webhook endpoint
     const {
       waybeo_payload: _wp,
       call_control_event: _cce,
@@ -471,13 +507,17 @@ export async function POST(request: NextRequest) {
     let sentimentScore: number | null = payload.sentimentScore ?? null;
 
     if (!summary && payload.transcript && payload.transcript.length > 0) {
-      console.log(`[Ingest] ${payload.call_ref_id}: No pre-generated summary, attempting local generation...`);
+      console.log(`[Ingest] ${payload.call_ref_id}: No pre-generated summary, attempting local generation (${payload.transcript.length} transcript entries)...`);
       const analysis = await generateSummaryAndSentiment(payload.transcript, payload.call_ref_id);
       summary = analysis.summary;
       sentiment = analysis.sentiment;
       sentimentScore = analysis.sentimentScore;
+      if (summary) console.log(`[Ingest] ${payload.call_ref_id}: Generated summary/sentiment OK`);
+      else console.warn(`[Ingest] ${payload.call_ref_id}: Summary generation failed - set GOOGLE_API_KEY or GEMINI_API_KEY in admin-ui .env and restart`);
     } else if (summary) {
       console.log(`[Ingest] ${payload.call_ref_id}: Using pre-generated summary from telephony service`);
+    } else if (!payload.transcript || payload.transcript.length === 0) {
+      console.warn(`[Ingest] ${payload.call_ref_id}: No summary and no transcript (${payload.transcript?.length ?? 0} entries). Ensure telephony pushes with transcript and set GEMINI_API_KEY in telephony for pre-generated summary.`);
     }
 
     // Upsert the call session (update if exists, create if not)
@@ -531,7 +571,7 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    console.log(`[Ingest] Call ${payload.call_ref_id} stored for ${payload.customer_name || "unknown"}`);
+    console.log(`[Ingest] Call ${payload.call_ref_id} stored for agent=${agentSlug || "unknown"} (${payload.customer_name || "unknown"})${summary ? " with summary" : ""}`);
 
     return NextResponse.json({
       success: true,

@@ -6,7 +6,10 @@ import { usePathname, useParams } from "next/navigation";
 import { ReactNode } from "react";
 import { useSession } from "next-auth/react";
 
-// All available tabs (healthcare tabs shown only for the relevant agent slug)
+// RxOne agents: hide Voice and VMN Mapping tabs (not used for healthcare)
+const RXONE_SLUGS = ["giva", "gsdm", "rova", "artemis", "artemis-demo"];
+
+// All available tabs (healthcare tabs shown only for the relevant agent slug; slugExclude = hide for those slugs)
 const allTabs = [
   { segment: "", label: "Overview", roles: ["ADMIN", "USER"] },
   { segment: "/calls", label: "Calls", roles: ["ADMIN", "USER"] },
@@ -16,9 +19,9 @@ const allTabs = [
   { segment: "/skill-programs", label: "Skill Programs", roles: ["ADMIN"], slugOnly: ["gsdm"] },
   { segment: "/callflow", label: "Call Flow", roles: ["ADMIN"] },
   { segment: "/guardrails", label: "Guardrails", roles: ["ADMIN"] },
-  { segment: "/voice", label: "Voice", roles: ["ADMIN"] },
+  { segment: "/voice", label: "Voice", roles: ["ADMIN"], slugExclude: RXONE_SLUGS },
   { segment: "/telephony", label: "Telephony", roles: ["ADMIN"] },
-  { segment: "/vmn-mapping", label: "VMN Mapping", roles: ["ADMIN"] },
+  { segment: "/vmn-mapping", label: "VMN Mapping", roles: ["ADMIN"], slugExclude: RXONE_SLUGS },
   { segment: "/feedback", label: "Feedback", roles: ["ADMIN", "USER"] },
   { segment: "/review", label: "Human Review", roles: ["ADMIN", "USER"] },
 ];
@@ -50,7 +53,9 @@ export default function VoiceAgentLayout({ children }: { children: ReactNode }) 
 
   const tabs = allTabs.filter((tab) => {
     if (!tab.roles.includes(userRole)) return false;
-    const slugOnly = (tab as { slugOnly?: string[] }).slugOnly;
+    const t = tab as { slugOnly?: string[]; slugExclude?: string[] };
+    if (t.slugExclude && agentSlug != null && t.slugExclude.includes(agentSlug)) return false;
+    const slugOnly = t.slugOnly;
     if (!slugOnly) return true;
     return agentSlug != null && slugOnly.includes(agentSlug);
   });

@@ -6,9 +6,12 @@ interface ExtractedData {
   doctor_name?: string;
   email_id?: string;
   test_drive_interest?: string;
+  caller_name?: string;
+  patient_name?: string;
+  car_model?: string;
 }
 
-// SI Webhook Payload format
+// RxOne / SI Webhook Payload format
 interface ResponseDataItem {
   key_value: string;
   key_response: string;
@@ -42,9 +45,12 @@ function getResponseValue(responseData: ResponseDataItem[] | undefined, keyValue
  * - endDate: ISO date string
  * - outcome: COMPLETE | PARTIAL | INCOMPLETE | TRANSFERRED
  * - sentiment: POSITIVE | NEUTRAL | NEGATIVE
- * - hospitalCode: Filter by store code
- * - doctorProfile: Filter by doctor
- * - testDrive: Filter by test drive interest (yes/no)
+ * - storeCode | hospitalCode: Filter by store code (non-RxOne)
+ * - doctorName | doctorProfile: Filter by doctor name (RxOne: Artemis/Artemis Demo/ROVA)
+ * - callerName: Filter by caller name (RxOne)
+ * - patientName: Filter by patient name (RxOne)
+ * - carModel: Filter by car model (non-RxOne only)
+ * - testDrive: Filter by test drive (non-RxOne only)
  */
 export async function GET(
   request: NextRequest,
@@ -58,8 +64,11 @@ export async function GET(
     const endDate = searchParams.get("endDate");
     const outcome = searchParams.get("outcome");
     const sentiment = searchParams.get("sentiment");
-    const filterStoreCode = searchParams.get("hospitalCode");
-    const filterDoctor = searchParams.get("doctorProfile");
+    const filterStoreCode = searchParams.get("storeCode") || searchParams.get("hospitalCode");
+    const filterDoctor = searchParams.get("doctorName") || searchParams.get("doctorProfile");
+    const filterCallerName = searchParams.get("callerName");
+    const filterPatientName = searchParams.get("patientName");
+    const filterCarModel = searchParams.get("carModel");
     const filterTestDrive = searchParams.get("testDrive");
 
     // Build where clause for basic filters
@@ -91,7 +100,7 @@ export async function GET(
     }
 
     // For JSON field filters, we need to fetch more and filter in memory
-    const needsJsonFilter = filterStoreCode || filterDoctor || filterTestDrive;
+    const needsJsonFilter = filterStoreCode || filterDoctor || filterCallerName || filterPatientName || filterCarModel || filterTestDrive;
 
     // Fetch calls - if JSON filtering needed, get more to account for filtering
     const fetchLimit = needsJsonFilter ? limit * 5 : limit;
@@ -127,20 +136,38 @@ export async function GET(
         const extracted = call.extractedData as unknown as ExtractedData | null;
         const payload = call.payloadJson as unknown as SIPayloadData | null;
         
-        // Store code filter (SI payload format: store_code at root)
+        // Store code filter (non-RxOne / store_code at root)
         if (filterStoreCode) {
           const hospitalCode = payload?.store_code?.toString() || payload?.store?.toString();
           if (hospitalCode !== filterStoreCode) return false;
         }
         
-        // Doctor filter (check SI payload response_data first, then extractedData)
+        // Doctor name filter (RxOne: Artemis/Artemis Demo/ROVA)
         if (filterDoctor) {
-          const doctorProfileFromPayload = getResponseValue(payload?.response_data, "model");
-          const doctorProfile = doctorProfileFromPayload || extracted?.doctor_name;
-          if (doctorProfile !== filterDoctor) return false;
+          const doctorFromPayload = getResponseValue(payload?.response_data, "model");
+          const doctor = doctorFromPayload || extracted?.doctor_name || "";
+          if (!doctor.toLowerCase().includes(filterDoctor.trim().toLowerCase())) return false;
         }
         
-        // Test drive filter (check SI payload response_data first, then extractedData)
+        // Caller name filter (RxOne)
+        if (filterCallerName) {
+          const caller = (extracted?.caller_name || "").trim();
+          if (!caller.toLowerCase().includes(filterCallerName.trim().toLowerCase())) return false;
+        }
+        
+        // Patient name filter (RxOne)
+        if (filterPatientName) {
+          const patient = (extracted?.patient_name || "").trim();
+          if (!patient.toLowerCase().includes(filterPatientName.trim().toLowerCase())) return false;
+        }
+        
+        // Car model filter (non-RxOne only)
+        if (filterCarModel) {
+          const model = getResponseValue(payload?.response_data, "model") || extracted?.car_model || "";
+          if (!model.toLowerCase().includes(filterCarModel.trim().toLowerCase())) return false;
+        }
+        
+        // Test drive filter (non-RxOne only)
         if (filterTestDrive) {
           const testDriveFromPayload = getResponseValue(payload?.response_data, "test_drive");
           const testDrive = (testDriveFromPayload || extracted?.test_drive_interest || "").toLowerCase();
@@ -150,7 +177,6 @@ export async function GET(
           const isNo = ["no", "not", "नहीं", "अभी नहीं"].some(
             (v) => testDrive.includes(v)
           );
-          
           if (filterTestDrive === "yes" && !isYes) return false;
           if (filterTestDrive === "no" && !isNo) return false;
         }

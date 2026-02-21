@@ -6,9 +6,9 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Card } from "@/components/ui/Card";
 
-// Waybeo telephony configuration defaults
+// Exotel telephony configuration defaults
 const DEFAULT_CONFIG = {
-  provider: "WAYBEO",
+  provider: "EXOTEL",
   wsUrl: "ws://0.0.0.0:8081/wsNew1",
   sampleRateInput: 8000,
   sampleRateOutput: 8000,
@@ -56,7 +56,7 @@ export default function TelephonyPage() {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        voiceName: "Waybeo",
+        voiceName: "Exotel",
         accentNotes: "Telephony configuration",
         settingsJson: { telephony: config },
       }),
@@ -86,9 +86,9 @@ export default function TelephonyPage() {
             </svg>
           </div>
           <div>
-            <h2 className="text-lg font-semibold text-slate-900">Waybeo Telephony</h2>
+            <h2 className="text-lg font-semibold text-slate-900">Exotel Telephony</h2>
             <p className="text-sm text-slate-500 mt-1">
-              Current telephony provider for inbound/outbound calls. Waybeo streams audio via WebSocket
+              Current telephony provider for inbound/outbound calls. Exotel streams audio via WebSocket
               using 8kHz PCM format.
             </p>
           </div>
@@ -115,7 +115,7 @@ export default function TelephonyPage() {
               placeholder="ws://0.0.0.0:8081/wsNew1"
             />
             <p className="mt-1 text-xs text-slate-400">
-              Format: ws://host:port/path (e.g. ws://0.0.0.0:8081/wsNew1 for test, ws://0.0.0.0:8080/ws for prod)
+              Format: wss://host/path?agent=slug. Production: wss://rxoneva.pragyaa.ai/exotel?agent={typeof params?.id === "string" ? "&lt;slug&gt;" : ""}. Local test: ws://0.0.0.0:8081/wsNew1
             </p>
           </div>
 
@@ -143,7 +143,15 @@ export default function TelephonyPage() {
       <Card className="p-6 space-y-5">
         <div className="border-b border-slate-100 pb-4">
           <h3 className="text-base font-semibold text-slate-900">Audio Settings</h3>
-          <p className="text-sm text-slate-500">Sample rates and buffer configuration for Waybeo streams</p>
+          <p className="text-sm text-slate-500">Sample rates and buffer configuration for Exotel streams</p>
+          <div className="mt-2 flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 border border-emerald-200">
+            <svg className="h-4 w-4 text-emerald-600 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+            </svg>
+            <p className="text-xs text-emerald-800 font-medium">
+              Exotel-compliant: 8 kHz input/output, PCM Int16, 200 ms buffer. These defaults match Exotel&apos;s requirements. Do not change unless Exotel documentation specifies otherwise.
+            </p>
+          </div>
         </div>
 
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
@@ -154,7 +162,7 @@ export default function TelephonyPage() {
               value={config.sampleRateInput}
               onChange={(e) => setConfig({ ...config, sampleRateInput: parseInt(e.target.value) || 8000 })}
             />
-            <p className="mt-1 text-xs text-slate-400">Waybeo sends 8000 Hz</p>
+            <p className="mt-1 text-xs text-slate-400">Exotel sends 8000 Hz</p>
           </div>
 
           <div>
@@ -164,7 +172,7 @@ export default function TelephonyPage() {
               value={config.sampleRateOutput}
               onChange={(e) => setConfig({ ...config, sampleRateOutput: parseInt(e.target.value) || 8000 })}
             />
-            <p className="mt-1 text-xs text-slate-400">Waybeo expects 8000 Hz</p>
+            <p className="mt-1 text-xs text-slate-400">Exotel expects 8000 Hz</p>
           </div>
 
           <div>

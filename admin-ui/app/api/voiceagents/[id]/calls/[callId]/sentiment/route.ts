@@ -67,10 +67,10 @@ export async function POST(
             {
               parts: [
                 {
-                  text: `Analyze the following customer service call transcript and provide:
-1. Overall sentiment (POSITIVE, NEUTRAL, or NEGATIVE)
+                  text: `Analyze the following voice agent call transcript and provide:
+1. Overall sentiment (POSITIVE, NEUTRAL, or NEGATIVE) based on caller/customer satisfaction
 2. Sentiment score from 0.0 to 1.0 (0.0 = very negative, 0.5 = neutral, 1.0 = very positive)
-3. A brief 2-3 sentence summary of the call
+3. A concise 2-3 sentence summary of the call: what the caller wanted, what information was exchanged, and the outcome
 
 TRANSCRIPT:
 ${conversationText}

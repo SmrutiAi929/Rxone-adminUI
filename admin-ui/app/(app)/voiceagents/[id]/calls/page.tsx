@@ -24,6 +24,9 @@ interface Call {
     full_name?: string;
     car_model?: string;
     email_id?: string;
+    caller_name?: string;
+    patient_name?: string;
+    doctor_name?: string;
   };
 }
 
@@ -34,6 +37,9 @@ interface Pagination {
   totalPages: number;
 }
 
+const RXONE_SLUGS = ["giva", "gsdm", "rova", "artemis", "artemis-demo"];
+const HEALTHCARE_APPOINTMENT_SLUGS = ["artemis", "artemis-demo", "rova"];
+
 export default function CallsListPage() {
   const params = useParams();
   const router = useRouter();
@@ -42,6 +48,7 @@ export default function CallsListPage() {
   const [pagination, setPagination] = useState<Pagination | null>(null);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
+  const [agentSlug, setAgentSlug] = useState<string | null>(null);
   const [filters, setFilters] = useState({
     outcome: searchParams.get("outcome") || "",
     sentiment: searchParams.get("sentiment") || "",
@@ -50,9 +57,23 @@ export default function CallsListPage() {
     storeCode: searchParams.get("storeCode") || "",
     carModel: searchParams.get("carModel") || "",
     testDrive: searchParams.get("testDrive") || "",
+    doctorName: searchParams.get("doctorName") || "",
+    callerName: searchParams.get("callerName") || "",
+    patientName: searchParams.get("patientName") || "",
   });
 
   const page = parseInt(searchParams.get("page") || "1", 10);
+  const isRxOne = agentSlug != null && RXONE_SLUGS.includes(agentSlug);
+  const isHealthcareAppointment = agentSlug != null && HEALTHCARE_APPOINTMENT_SLUGS.includes(agentSlug);
+
+  useEffect(() => {
+    fetch(`/api/voiceagents/${params.id}`)
+      .then((r) => r.ok ? r.json() : null)
+      .then((data: { slug?: string } | null) => {
+        if (data?.slug) setAgentSlug(data.slug);
+      })
+      .catch(() => setAgentSlug(null));
+  }, [params.id]);
 
   const fetchCalls = async () => {
     setLoading(true);
@@ -67,6 +88,9 @@ export default function CallsListPage() {
     if (filters.storeCode) queryParams.set("storeCode", filters.storeCode);
     if (filters.carModel) queryParams.set("carModel", filters.carModel);
     if (filters.testDrive) queryParams.set("testDrive", filters.testDrive);
+    if (filters.doctorName) queryParams.set("doctorName", filters.doctorName);
+    if (filters.callerName) queryParams.set("callerName", filters.callerName);
+    if (filters.patientName) queryParams.set("patientName", filters.patientName);
 
     const res = await fetch(`/api/voiceagents/${params.id}/calls?${queryParams}`);
     const data = await res.json();
@@ -144,11 +168,18 @@ export default function CallsListPage() {
     if (filters.storeCode) queryParams.set("storeCode", filters.storeCode);
     if (filters.carModel) queryParams.set("carModel", filters.carModel);
     if (filters.testDrive) queryParams.set("testDrive", filters.testDrive);
+    if (filters.doctorName) queryParams.set("doctorName", filters.doctorName);
+    if (filters.callerName) queryParams.set("callerName", filters.callerName);
+    if (filters.patientName) queryParams.set("patientName", filters.patientName);
     router.push(`/voiceagents/${params.id}/calls?${queryParams}`);
   };
 
   const clearFilters = () => {
-    setFilters({ outcome: "", sentiment: "", startDate: "", endDate: "", storeCode: "", carModel: "", testDrive: "" });
+    setFilters({
+      outcome: "", sentiment: "", startDate: "", endDate: "",
+      storeCode: "", carModel: "", testDrive: "",
+      doctorName: "", callerName: "", patientName: "",
+    });
     router.push(`/voiceagents/${params.id}/calls`);
   };
 
@@ -167,41 +198,79 @@ export default function CallsListPage() {
         </Button>
       </div>
 
-      {/* Filters */}
+      {/* Filters: RxOne (Artemis/Artemis Demo/ROVA) = Doctor, Caller, Patient; GIVA/GSDM = no car/store/test drive; non-RxOne = Store Code, Car Model, Test Drive */}
       <Card className="p-4">
         <div className="flex flex-wrap items-end gap-4">
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Store Code</label>
-            <input
-              type="text"
-              placeholder="e.g. 10001"
-              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm w-24"
-              value={filters.storeCode}
-              onChange={(e) => setFilters({ ...filters, storeCode: e.target.value })}
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Car Model</label>
-            <input
-              type="text"
-              placeholder="e.g. Seltos"
-              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm w-28"
-              value={filters.carModel}
-              onChange={(e) => setFilters({ ...filters, carModel: e.target.value })}
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Test Drive</label>
-            <select
-              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
-              value={filters.testDrive}
-              onChange={(e) => setFilters({ ...filters, testDrive: e.target.value })}
-            >
-              <option value="">All</option>
-              <option value="yes">Yes</option>
-              <option value="no">No</option>
-            </select>
-          </div>
+          {isHealthcareAppointment && (
+            <>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Doctor Name</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Dr. Arpit Jain"
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm w-36"
+                  value={filters.doctorName}
+                  onChange={(e) => setFilters({ ...filters, doctorName: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Caller Name</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Gouri"
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm w-28"
+                  value={filters.callerName}
+                  onChange={(e) => setFilters({ ...filters, callerName: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Patient Name</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Sneha"
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm w-28"
+                  value={filters.patientName}
+                  onChange={(e) => setFilters({ ...filters, patientName: e.target.value })}
+                />
+              </div>
+            </>
+          )}
+          {!isRxOne && (
+            <>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Store Code</label>
+                <input
+                  type="text"
+                  placeholder="e.g. 10001"
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm w-24"
+                  value={filters.storeCode}
+                  onChange={(e) => setFilters({ ...filters, storeCode: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Car Model</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Seltos"
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm w-28"
+                  value={filters.carModel}
+                  onChange={(e) => setFilters({ ...filters, carModel: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Test Drive</label>
+                <select
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+                  value={filters.testDrive}
+                  onChange={(e) => setFilters({ ...filters, testDrive: e.target.value })}
+                >
+                  <option value="">All</option>
+                  <option value="yes">Yes</option>
+                  <option value="no">No</option>
+                </select>
+              </div>
+            </>
+          )}
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">Outcome</label>
             <select
@@ -278,7 +347,7 @@ export default function CallsListPage() {
                   <th className="px-4 py-3 font-medium">Duration</th>
                   <th className="px-4 py-3 font-medium">Outcome</th>
                   <th className="px-4 py-3 font-medium">Sentiment</th>
-                  <th className="px-4 py-3 font-medium">Customer</th>
+                  <th className="px-4 py-3 font-medium">{isRxOne ? "Caller / Patient" : "Customer"}</th>
                   <th className="px-4 py-3 font-medium">Summary</th>
                 </tr>
               </thead>
@@ -306,11 +375,27 @@ export default function CallsListPage() {
                     <td className="px-4 py-3">{getOutcomeBadge(call.outcome)}</td>
                     <td className="px-4 py-3">{getSentimentBadge(call.sentiment)}</td>
                     <td className="px-4 py-3">
-                      <div className="text-slate-900">
-                        {call.extractedData?.full_name || <span className="text-slate-400">-</span>}
-                      </div>
-                      {call.extractedData?.car_model && (
-                        <div className="text-xs text-slate-500">{call.extractedData.car_model}</div>
+                      {isRxOne ? (
+                        <>
+                          <div className="text-slate-900">
+                            {call.extractedData?.caller_name ? `Caller: ${call.extractedData.caller_name}` : <span className="text-slate-400">-</span>}
+                          </div>
+                          {call.extractedData?.patient_name && (
+                            <div className="text-xs text-slate-500">Patient: {call.extractedData.patient_name}</div>
+                          )}
+                          {!call.extractedData?.caller_name && !call.extractedData?.patient_name && call.extractedData?.full_name && (
+                            <div className="text-slate-900">{call.extractedData.full_name}</div>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <div className="text-slate-900">
+                            {call.extractedData?.full_name || <span className="text-slate-400">-</span>}
+                          </div>
+                          {call.extractedData?.car_model && (
+                            <div className="text-xs text-slate-500">{call.extractedData.car_model}</div>
+                          )}
+                        </>
                       )}
                     </td>
                     <td className="px-4 py-3 max-w-xs">

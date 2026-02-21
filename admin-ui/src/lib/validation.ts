@@ -38,17 +38,17 @@ export const createVoiceAgentSchema = z.object({
   isActive: z.boolean().default(true),
   systemInstructions: z.string().max(50000).nullish(),
   // Payload templates for post-call webhooks (JSON objects)
-  siPayloadTemplate: z.any().nullish(),       // SI webhook payload structure
-  waybeoPayloadTemplate: z.any().nullish(),   // Waybeo callback payload structure
+  siPayloadTemplate: z.any().nullish(),       // RxOne webhook payload structure
+  waybeoPayloadTemplate: z.any().nullish(),   // Exotel callback payload structure
   // Webhook endpoints for post-call payload delivery
-  siCustomerName: z.string().max(100).nullish(),                       // SI customer/account name (e.g., "Kia")
-  siEndpointUrl: z.string().url().nullish().or(z.literal("")).or(z.null()),  // SI webhook URL
-  siAuthHeader: z.string().max(500).nullish(),                        // SI Authorization header
-  waybeoEndpointUrl: z.string().url().nullish().or(z.literal("")).or(z.null()),  // Waybeo callback URL
-  waybeoAuthHeader: z.string().max(500).nullish(),                    // Waybeo Authorization header
+  siCustomerName: z.string().max(100).nullish(),                       // RxOne customer/account name
+  siEndpointUrl: z.string().url().nullish().or(z.literal("")).or(z.null()),  // RxOne webhook URL
+  siAuthHeader: z.string().max(500).nullish(),                        // RxOne Authorization header
+  waybeoEndpointUrl: z.string().url().nullish().or(z.literal("")).or(z.null()),  // Exotel callback URL
+  waybeoAuthHeader: z.string().max(500).nullish(),                    // Exotel Authorization header
   // Saved sample payloads for reference/comparison
-  siSamplePayload: z.any().nullish(),       // Original SI sample payload
-  waybeoSamplePayload: z.any().nullish(),   // Original Waybeo sample payload
+  siSamplePayload: z.any().nullish(),       // Original RxOne sample payload
+  waybeoSamplePayload: z.any().nullish(),   // Original Exotel sample payload
   // RxOne payload: user_id and agent_id sent in post-call payload (same user_id, agent_id per agent)
   rxoneUserId: z.string().max(100).nullish(),
   rxoneAgentId: z.string().max(100).nullish(),

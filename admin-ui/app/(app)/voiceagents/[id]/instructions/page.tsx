@@ -134,7 +134,7 @@ export default function ConfigurationPage() {
   const [siTestResult, setSiTestResult] = useState<WebhookTestResult | null>(null);
   const [waybeoTestResult, setWaybeoTestResult] = useState<WebhookTestResult | null>(null);
   
-  const [activeTab, setActiveTab] = useState<"settings" | "instructions" | "technical" | "si" | "waybeo">("settings");
+  const [activeTab, setActiveTab] = useState<"settings" | "technical" | "si" | "waybeo">("settings");
 
   useEffect(() => {
     fetch(`/api/voiceagents/${params.id}`)
@@ -215,14 +215,14 @@ export default function ConfigurationPage() {
       try { 
         siSample = JSON.parse(siSamplePayload); 
       } catch (e) { 
-        console.warn("[Save] SI sample payload is not valid JSON:", e);
+        console.warn("[Save] RxOne sample payload is not valid JSON:", e);
       }
     }
     if (waybeoSamplePayload.trim()) {
       try { 
         waybeoSample = JSON.parse(waybeoSamplePayload); 
       } catch (e) { 
-        console.warn("[Save] Waybeo sample payload is not valid JSON:", e);
+        console.warn("[Save] Exotel sample payload is not valid JSON:", e);
       }
     }
 
@@ -243,9 +243,9 @@ export default function ConfigurationPage() {
     if (siSample !== undefined) patchBody.siSamplePayload = siSample;
     if (waybeoSample !== undefined) patchBody.waybeoSamplePayload = waybeoSample;
 
-    // DEBUG: Log SI sample textarea state and what we're sending
-    console.log("[Save] SI sample textarea length:", siSamplePayload.length, "| trimmed:", siSamplePayload.trim().length);
-    console.log("[Save] Waybeo sample textarea length:", waybeoSamplePayload.length, "| trimmed:", waybeoSamplePayload.trim().length);
+    // DEBUG: Log RxOne/Exotel sample textarea state and what we're sending
+    console.log("[Save] RxOne sample textarea length:", siSamplePayload.length, "| trimmed:", siSamplePayload.trim().length);
+    console.log("[Save] Exotel sample textarea length:", waybeoSamplePayload.length, "| trimmed:", waybeoSamplePayload.trim().length);
     console.log("[Save] patchBody has siSamplePayload:", "siSamplePayload" in patchBody, "waybeoSamplePayload:", "waybeoSamplePayload" in patchBody);
     
     const res = await fetch(`/api/voiceagents/${params.id}`, {
@@ -266,7 +266,7 @@ export default function ConfigurationPage() {
       const siValidation = result?.templateValidation?.si;
       const waybeoValidation = result?.templateValidation?.waybeo;
       const issues = [
-        ...(siValidation?.unknownPlaceholders ?? []).map((item: string) => `SI: ${item}`),
+        ...(siValidation?.unknownPlaceholders ?? []).map((item: string) => `RxOne: ${item}`),
         ...(waybeoValidation?.unknownPlaceholders ?? []).map((item: string) => `Exotel: ${item}`),
       ];
 
@@ -425,9 +425,10 @@ export default function ConfigurationPage() {
     return <p className="text-red-500">VoiceAgent not found</p>;
   }
 
+  // System Instructions tab hidden for now (sensitive; will expose in a better way later)
   const tabs = [
     { id: "settings" as const, label: "General Settings" },
-    { id: "instructions" as const, label: "System Instructions" },
+    // { id: "instructions" as const, label: "System Instructions" }, // hidden
     { id: "technical" as const, label: "Technical" },
     { id: "si" as const, label: "RxOne Payload" },
     { id: "waybeo" as const, label: "Exotel Payload" },
@@ -487,7 +488,7 @@ export default function ConfigurationPage() {
               <Input
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
-                placeholder="e.g. Kia VoiceAgent"
+                placeholder="e.g. RxOne VoiceAgent"
               />
             </div>
             <div>
@@ -584,33 +585,7 @@ export default function ConfigurationPage() {
         </Card>
       )}
 
-      {/* System Instructions Tab */}
-      {activeTab === "instructions" && (
-        <Card className="p-6 space-y-5">
-          <div>
-            <h2 className="text-lg font-semibold text-slate-900">System Instructions</h2>
-            <p className="mt-1 text-sm text-slate-500">
-              Full prompt/instructions used by the VoiceAgent during calls.
-            </p>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-2">
-              Instructions for {form.name}
-            </label>
-            <Textarea
-              value={systemInstructions}
-              onChange={(e) => setSystemInstructions(e.target.value)}
-              rows={25}
-              placeholder="Enter the full system instructions for this VoiceAgent..."
-              className="font-mono text-sm leading-relaxed"
-            />
-            <p className="mt-2 text-xs text-slate-400">
-              {systemInstructions.length.toLocaleString()} characters
-            </p>
-          </div>
-        </Card>
-      )}
+      {/* System Instructions tab hidden for now — content kept for when we re-enable */}
 
       {/* Technical Tab */}
       {activeTab === "technical" && (
@@ -640,10 +615,15 @@ export default function ConfigurationPage() {
             <div className="bg-slate-50 rounded-lg p-4 space-y-3">
               <h3 className="text-sm font-semibold text-slate-700">Telephony Endpoint</h3>
               <div className="space-y-2">
-                <div className="text-sm text-slate-500">WSS URL:</div>
+                <div className="text-sm text-slate-500">WSS URL (Exotel) for this agent:</div>
                 <code className="block bg-white px-2 py-2 rounded border text-xs font-mono break-all">
-                  wss://ws-singleinterfacews.pragyaa.ai/wsNew1?agent={agent.slug}
+                  {(() => {
+                    const base = (process.env.NEXT_PUBLIC_TELEPHONY_WSS_BASE || "wss://rxoneva.pragyaa.ai/exotel").replace(/\/?$/, "");
+                    return `${base}?agent=${agent.slug}`;
+                  })()}
                 </code>
+                <p className="text-xs text-slate-500">Each voice agent uses the same base; <code>?agent={agent.slug}</code> identifies this agent.</p>
+                <p className="text-xs text-slate-500">Default base: <code>wss://rxoneva.pragyaa.ai/exotel</code>. Override with NEXT_PUBLIC_TELEPHONY_WSS_BASE in .env.local if needed.</p>
               </div>
             </div>
 
@@ -652,13 +632,14 @@ export default function ConfigurationPage() {
               <div className="space-y-2 text-sm">
                 <div className="flex justify-between">
                   <span className="text-slate-500">Base Directory:</span>
-                  <code className="bg-white px-2 py-0.5 rounded border font-mono text-xs">/data/{agent.slug === "spotlight" ? "kia2" : agent.slug}/</code>
+                  <code className="bg-white px-2 py-0.5 rounded border font-mono text-xs">/data/{agent.slug}/</code>
                 </div>
                 <div className="text-slate-500 text-xs space-y-1">
-                  <div>• <code>transcripts/</code> - Conversation transcripts</div>
-                  <div>• <code>si/</code> - RxOne webhook payloads</div>
-                  <div>• <code>waybeo/</code> - Exotel callback payloads</div>
+                  <div>• <code>transcripts/</code> — Conversation transcripts</div>
+                  <div>• <code>rxone/</code> — RxOne webhook payloads</div>
+                  <div>• <code>exotel/</code> — Exotel callback payloads</div>
                 </div>
+                <p className="text-xs text-slate-500 mt-1">Location is per agent: /data/&lt;agent_slug&gt;/ (e.g. /data/giva/, /data/gsdm/).</p>
               </div>
             </div>
 
@@ -707,10 +688,13 @@ export default function ConfigurationPage() {
             </Button>
           </div>
 
-          {/* Webhook Endpoint Configuration */}
+          {/* Webhook Endpoint Configuration (per agent: endpoint URL and Bearer can differ per voice agent) */}
           <div className="bg-indigo-50 border border-indigo-200 rounded-lg p-4 space-y-4">
             <div className="flex items-center justify-between">
-              <h4 className="text-sm font-semibold text-indigo-800">Webhook Configuration</h4>
+              <div>
+                <h4 className="text-sm font-semibold text-indigo-800">Webhook Configuration</h4>
+                <p className="text-xs text-indigo-600 mt-0.5">Endpoint URL and Authorization (Bearer) are for this agent only. Set the correct values for each voice agent (GIVA, GSDM, Artemis, etc.).</p>
+              </div>
               <Button
                 variant="secondary"
                 onClick={handleTestSiWebhook}
@@ -786,11 +770,11 @@ export default function ConfigurationPage() {
                 <Input
                   value={siAuthHeader}
                   onChange={(e) => setSiAuthHeader(e.target.value)}
-                  placeholder="Basic &lt;token&gt; or Bearer &lt;token&gt;"
+                  placeholder="Bearer &lt;token&gt; or Basic &lt;token&gt;"
                   className="text-sm font-mono"
                 />
                 <p className="mt-1 text-xs text-indigo-600">
-                  Sent as Authorization header (e.g., &quot;Bearer xxx&quot;)
+                  Sent as Authorization header (e.g., &quot;Bearer xxx&quot;) for this agent&apos;s RxOne endpoint
                 </p>
               </div>
             </div>
@@ -957,9 +941,12 @@ export default function ConfigurationPage() {
             </Button>
           </div>
 
-          {/* Exotel webhook reference */}
+          {/* Exotel webhook reference (per agent) */}
           <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 space-y-4">
-            <h4 className="text-sm font-semibold text-amber-800">Exotel start event (incoming)</h4>
+            <div>
+              <h4 className="text-sm font-semibold text-amber-800">Exotel start event (incoming)</h4>
+              <p className="text-xs text-amber-600 mt-0.5">Endpoint URL and Authorization (Bearer) are for this agent. Set per voice agent if different.</p>
+            </div>
             <p className="text-xs text-amber-700">
               Exotel sends a start event with event, stream_sid, sequence_number and start (call_sid, account_sid, from, to, media_format). This template matches that structure; the full object can be stored in RxOne payload meta.raw_data.
             </p>

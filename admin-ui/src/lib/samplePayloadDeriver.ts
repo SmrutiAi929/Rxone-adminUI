@@ -247,7 +247,7 @@ const KEEP_LITERAL_KEYS = new Set([
   "recording_url",
   "recordingUrl",
   "action",
-  "command",  // Waybeo API command (e.g. "data_record")
+  "command",  // Exotel API command (e.g. "data_record")
 ]);
 
 // ---------------------------------------------------------------------------
@@ -269,7 +269,7 @@ function looksLikeDateTime(value: string): boolean {
 // ---------------------------------------------------------------------------
 
 /**
- * Handle the SI-style response_data array:
+ * Handle the RxOne-style response_data array:
  * [{ key_value: "name", key_response: "Suman", ... }, ...]
  *
  * For each item, replace key_response with {extracted.<key_value>} and
@@ -318,11 +318,11 @@ function deriveResponseDataItem(
 }
 
 // ---------------------------------------------------------------------------
-// Waybeo parameters array handler
+// Exotel parameters array handler
 // ---------------------------------------------------------------------------
 
 /**
- * Mapping from Waybeo parameter "key" names to placeholder values.
+ * Mapping from Exotel parameter "key" names to placeholder values.
  * Used for the [{key: "field_name", value: "sample_value"}, ...] format.
  */
 const WAYBEO_PARAM_KEY_MAP: Record<string, string> = {
@@ -376,7 +376,7 @@ const WAYBEO_PARAM_KEY_MAP: Record<string, string> = {
 };
 
 /**
- * Handle Waybeo-style parameters array:
+ * Handle Exotel-style parameters array:
  * [{ key: "bot_reference_id", value: "bot_test_123" }, ...]
  *
  * For each item, replace the "value" field with a placeholder based on the "key" field.
@@ -465,7 +465,7 @@ function deriveValue(
     return "bot_{call_id}";
   }
 
-  // 4. Handle response_data array (SI format)
+  // 4. Handle response_data array (RxOne format)
   if (key === "response_data" && Array.isArray(value)) {
     return value.map((item) => {
       if (typeof item === "object" && item !== null && "key_value" in item) {
@@ -475,7 +475,7 @@ function deriveValue(
     });
   }
 
-  // 4b. Handle Waybeo parameters array: [{key: "field_name", value: "sample"}, ...]
+  // 4b. Handle Exotel parameters array: [{key: "field_name", value: "sample"}, ...]
   if (key === "parameters" && Array.isArray(value)) {
     const first = value[0];
     if (typeof first === "object" && first !== null && "key" in first && "value" in first) {

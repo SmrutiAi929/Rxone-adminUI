@@ -5,7 +5,7 @@ import { NextRequest, NextResponse } from "next/server";
  * 
  * POST /api/voiceagents/[id]/test-webhook
  * Body: {
- *   webhookType: "si" | "waybeo",
+ *   webhookType: "si" | "waybeo",  // "si" = RxOne webhook, "waybeo" = Exotel webhook (legacy key names)
  *   endpointUrl: string,
  *   authHeader?: string,
  *   payload: object,

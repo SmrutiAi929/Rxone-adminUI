@@ -23,6 +23,8 @@ interface ExtractedData {
   doctor_name?: string;
   appointment_date?: string;
   appointment_time?: string;
+  scheme_name?: string; // For GIVA
+  skill_program?: string; // For GSDM
   confidence_scores?: {
     name_confidence?: number;
     car_confidence?: number;
@@ -113,7 +115,7 @@ export default function CallDetailPage() {
       .finally(() => setLoading(false));
   }, [params.id, params.callId]);
 
-  // Reset active tab if it's a Waybeo/SI tab but viewing RxOne agent
+  // Reset active tab if it's an Exotel/RxOne payload tab but viewing RxOne agent
   useEffect(() => {
     const currentSlug = call?.agentSlug || agentSlug;
     if (currentSlug) {
@@ -234,7 +236,7 @@ export default function CallDetailPage() {
     );
   }
 
-  // RxOne agents don't use Waybeo/SI - they use RxOne/Exotel
+  // RxOne agents: show only Summary & Extracted; non-RxOne also show RxOne Payload and Exotel Payload tabs
   const rxoneAgents = ["artemis", "artemis-demo", "giva", "gsdm", "rova"];
   // Use agentSlug from call data (preferred) or fallback to fetched agentSlug
   const currentAgentSlug = call?.agentSlug || agentSlug;
@@ -382,123 +384,222 @@ export default function CallDetailPage() {
         {activeTab === "extracted" && (
           <Card className="p-6">
             <h3 className="text-sm font-semibold text-slate-900 mb-4">
-              {call.agentSlug && ["artemis", "artemis-demo"].includes(call.agentSlug.toLowerCase())
-                ? "Extracted Appointment Data"
-                : "Extracted Sales Data"}
+              {(() => {
+                const slug = call.agentSlug?.toLowerCase() || agentSlug?.toLowerCase();
+                if (["artemis", "artemis-demo"].includes(slug || "")) return "Extracted Appointment Data";
+                if (["giva", "gsdm"].includes(slug || "")) return "Extracted Scheme/Program Data";
+                if (slug === "rova") return "Extracted Callback Data";
+                return "Extracted Sales Data";
+              })()}
             </h3>
             {call.extractedData ? (
               <div className="space-y-4">
                 <div className="grid gap-4 sm:grid-cols-2">
-                  {call.agentSlug && ["artemis", "artemis-demo"].includes(call.agentSlug.toLowerCase()) ? (
-                    <>
-                      {/* Healthcare fields for Artemis/Artemis Demo */}
-                      <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
-                        <div className="flex items-center justify-between mb-1">
-                          <p className="text-xs font-medium text-slate-500 uppercase">Caller Name</p>
-                        </div>
-                        <p className="text-lg font-semibold text-slate-900">
-                          {call.extractedData.caller_name || (
-                            <span className="text-slate-400 font-normal">Not captured</span>
-                          )}
-                        </p>
-                      </div>
+                  {(() => {
+                    const slug = call.agentSlug?.toLowerCase() || agentSlug?.toLowerCase();
+                    
+                    // Artemis & Artemis Demo: Appointment booking fields
+                    if (["artemis", "artemis-demo"].includes(slug || "")) {
+                      return (
+                        <>
+                          <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
+                            <div className="flex items-center justify-between mb-1">
+                              <p className="text-xs font-medium text-slate-500 uppercase">Caller Name</p>
+                            </div>
+                            <p className="text-lg font-semibold text-slate-900">
+                              {call.extractedData.caller_name || (
+                                <span className="text-slate-400 font-normal">Not captured</span>
+                              )}
+                            </p>
+                          </div>
 
-                      <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
-                        <div className="flex items-center justify-between mb-1">
-                          <p className="text-xs font-medium text-slate-500 uppercase">Patient Name</p>
-                        </div>
-                        <p className="text-lg font-semibold text-slate-900">
-                          {call.extractedData.patient_name || (
-                            <span className="text-slate-400 font-normal">Not captured</span>
-                          )}
-                        </p>
-                      </div>
+                          <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
+                            <div className="flex items-center justify-between mb-1">
+                              <p className="text-xs font-medium text-slate-500 uppercase">Patient Name</p>
+                            </div>
+                            <p className="text-lg font-semibold text-slate-900">
+                              {call.extractedData.patient_name || (
+                                <span className="text-slate-400 font-normal">Not captured</span>
+                              )}
+                            </p>
+                          </div>
 
-                      <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
-                        <div className="flex items-center justify-between mb-1">
-                          <p className="text-xs font-medium text-slate-500 uppercase">Doctor Name</p>
-                        </div>
-                        <p className="text-lg font-semibold text-slate-900">
-                          {call.extractedData.doctor_name || (
-                            <span className="text-slate-400 font-normal">Not captured</span>
-                          )}
-                        </p>
-                      </div>
+                          <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
+                            <div className="flex items-center justify-between mb-1">
+                              <p className="text-xs font-medium text-slate-500 uppercase">Doctor Name</p>
+                            </div>
+                            <p className="text-lg font-semibold text-slate-900">
+                              {call.extractedData.doctor_name || (
+                                <span className="text-slate-400 font-normal">Not captured</span>
+                              )}
+                            </p>
+                          </div>
 
-                      <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
-                        <div className="flex items-center justify-between mb-1">
-                          <p className="text-xs font-medium text-slate-500 uppercase">Appointment Date</p>
-                        </div>
-                        <p className="text-lg font-semibold text-slate-900">
-                          {call.extractedData.appointment_date || (
-                            <span className="text-slate-400 font-normal">Not captured</span>
-                          )}
-                        </p>
-                      </div>
+                          <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
+                            <div className="flex items-center justify-between mb-1">
+                              <p className="text-xs font-medium text-slate-500 uppercase">Appointment Date</p>
+                            </div>
+                            <p className="text-lg font-semibold text-slate-900">
+                              {call.extractedData.appointment_date || (
+                                <span className="text-slate-400 font-normal">Not captured</span>
+                              )}
+                            </p>
+                          </div>
 
-                      <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
-                        <div className="flex items-center justify-between mb-1">
-                          <p className="text-xs font-medium text-slate-500 uppercase">Appointment Time</p>
-                        </div>
-                        <p className="text-lg font-semibold text-slate-900">
-                          {call.extractedData.appointment_time || (
-                            <span className="text-slate-400 font-normal">Not captured</span>
-                          )}
-                        </p>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      {/* Automotive fields for other agents */}
-                      <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
-                        <div className="flex items-center justify-between mb-1">
-                          <p className="text-xs font-medium text-slate-500 uppercase">Customer Name</p>
-                          {getConfidenceBadge(call.extractedData.confidence_scores?.name_confidence)}
-                        </div>
-                        <p className="text-lg font-semibold text-slate-900">
-                          {call.extractedData.full_name || (
-                            <span className="text-slate-400 font-normal">Not captured</span>
-                          )}
-                        </p>
-                      </div>
+                          <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
+                            <div className="flex items-center justify-between mb-1">
+                              <p className="text-xs font-medium text-slate-500 uppercase">Appointment Time</p>
+                            </div>
+                            <p className="text-lg font-semibold text-slate-900">
+                              {call.extractedData.appointment_time || (
+                                <span className="text-slate-400 font-normal">Not captured</span>
+                              )}
+                            </p>
+                          </div>
+                        </>
+                      );
+                    }
+                    
+                    // GIVA: Name + Scheme
+                    if (slug === "giva") {
+                      return (
+                        <>
+                          <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
+                            <div className="flex items-center justify-between mb-1">
+                              <p className="text-xs font-medium text-slate-500 uppercase">Name</p>
+                            </div>
+                            <p className="text-lg font-semibold text-slate-900">
+                              {call.extractedData.caller_name || call.extractedData.full_name || (
+                                <span className="text-slate-400 font-normal">Not captured</span>
+                              )}
+                            </p>
+                          </div>
 
-                      <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
-                        <div className="flex items-center justify-between mb-1">
-                          <p className="text-xs font-medium text-slate-500 uppercase">Car Model</p>
-                          {getConfidenceBadge(call.extractedData.confidence_scores?.car_confidence)}
-                        </div>
-                        <p className="text-lg font-semibold text-slate-900">
-                          {call.extractedData.car_model || (
-                            <span className="text-slate-400 font-normal">Not captured</span>
-                          )}
-                        </p>
-                      </div>
+                          <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
+                            <div className="flex items-center justify-between mb-1">
+                              <p className="text-xs font-medium text-slate-500 uppercase">Scheme</p>
+                            </div>
+                            <p className="text-lg font-semibold text-slate-900">
+                              {call.extractedData.scheme_name || (
+                                <span className="text-slate-400 font-normal">Not captured</span>
+                              )}
+                            </p>
+                          </div>
+                        </>
+                      );
+                    }
+                    
+                    // GSDM: Name + Skill/Program
+                    if (slug === "gsdm") {
+                      return (
+                        <>
+                          <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
+                            <div className="flex items-center justify-between mb-1">
+                              <p className="text-xs font-medium text-slate-500 uppercase">Name</p>
+                            </div>
+                            <p className="text-lg font-semibold text-slate-900">
+                              {call.extractedData.caller_name || call.extractedData.full_name || (
+                                <span className="text-slate-400 font-normal">Not captured</span>
+                              )}
+                            </p>
+                          </div>
 
-                      <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
-                        <div className="flex items-center justify-between mb-1">
-                          <p className="text-xs font-medium text-slate-500 uppercase">Email ID</p>
-                          {getConfidenceBadge(call.extractedData.confidence_scores?.email_confidence)}
-                        </div>
-                        <p className="text-lg font-semibold text-slate-900">
-                          {call.extractedData.email_id || (
-                            <span className="text-slate-400 font-normal">Not captured</span>
-                          )}
-                        </p>
-                      </div>
+                          <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
+                            <div className="flex items-center justify-between mb-1">
+                              <p className="text-xs font-medium text-slate-500 uppercase">Skill / Program</p>
+                            </div>
+                            <p className="text-lg font-semibold text-slate-900">
+                              {call.extractedData.skill_program || (
+                                <span className="text-slate-400 font-normal">Not captured</span>
+                              )}
+                            </p>
+                          </div>
+                        </>
+                      );
+                    }
+                    
+                    // ROVA: Caller name + reason/service
+                    if (slug === "rova") {
+                      return (
+                        <>
+                          <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
+                            <div className="flex items-center justify-between mb-1">
+                              <p className="text-xs font-medium text-slate-500 uppercase">Caller Name</p>
+                            </div>
+                            <p className="text-lg font-semibold text-slate-900">
+                              {call.extractedData.caller_name || call.extractedData.full_name || (
+                                <span className="text-slate-400 font-normal">Not captured</span>
+                              )}
+                            </p>
+                          </div>
 
-                      <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
-                        <div className="flex items-center justify-between mb-1">
-                          <p className="text-xs font-medium text-slate-500 uppercase">Test Drive Interest</p>
-                          {getConfidenceBadge(call.extractedData.confidence_scores?.test_drive_confidence)}
+                          <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
+                            <div className="flex items-center justify-between mb-1">
+                              <p className="text-xs font-medium text-slate-500 uppercase">Service Requested</p>
+                            </div>
+                            <p className="text-lg font-semibold text-slate-900">
+                              {call.extractedData.data_points?.service_type as string || (
+                                <span className="text-slate-400 font-normal">Not captured</span>
+                              )}
+                            </p>
+                          </div>
+                        </>
+                      );
+                    }
+                    
+                    // Default: Automotive fields (Kia, Tata, Skoda, etc.)
+                    return (
+                      <>
+                        <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
+                          <div className="flex items-center justify-between mb-1">
+                            <p className="text-xs font-medium text-slate-500 uppercase">Customer Name</p>
+                            {getConfidenceBadge(call.extractedData.confidence_scores?.name_confidence)}
+                          </div>
+                          <p className="text-lg font-semibold text-slate-900">
+                            {call.extractedData.full_name || (
+                              <span className="text-slate-400 font-normal">Not captured</span>
+                            )}
+                          </p>
                         </div>
-                        <p className="text-lg font-semibold text-slate-900">
-                          {call.extractedData.test_drive_interest || (
-                            <span className="text-slate-400 font-normal">Not captured</span>
-                          )}
-                        </p>
-                      </div>
-                    </>
-                  )}
+
+                        <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
+                          <div className="flex items-center justify-between mb-1">
+                            <p className="text-xs font-medium text-slate-500 uppercase">Car Model</p>
+                            {getConfidenceBadge(call.extractedData.confidence_scores?.car_confidence)}
+                          </div>
+                          <p className="text-lg font-semibold text-slate-900">
+                            {call.extractedData.car_model || (
+                              <span className="text-slate-400 font-normal">Not captured</span>
+                            )}
+                          </p>
+                        </div>
+
+                        <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
+                          <div className="flex items-center justify-between mb-1">
+                            <p className="text-xs font-medium text-slate-500 uppercase">Email ID</p>
+                            {getConfidenceBadge(call.extractedData.confidence_scores?.email_confidence)}
+                          </div>
+                          <p className="text-lg font-semibold text-slate-900">
+                            {call.extractedData.email_id || (
+                              <span className="text-slate-400 font-normal">Not captured</span>
+                            )}
+                          </p>
+                        </div>
+
+                        <div className="p-4 rounded-lg bg-slate-50 border border-slate-100">
+                          <div className="flex items-center justify-between mb-1">
+                            <p className="text-xs font-medium text-slate-500 uppercase">Test Drive Interest</p>
+                            {getConfidenceBadge(call.extractedData.confidence_scores?.test_drive_confidence)}
+                          </div>
+                          <p className="text-lg font-semibold text-slate-900">
+                            {call.extractedData.test_drive_interest || (
+                              <span className="text-slate-400 font-normal">Not captured</span>
+                            )}
+                          </p>
+                        </div>
+                      </>
+                    );
+                  })()}
                 </div>
 
                 {call.extractedData.overall_status && (
@@ -518,7 +619,7 @@ export default function CallDetailPage() {
           </Card>
         )}
 
-        {/* Waybeo Call Data Tab - Only for non-RxOne agents */}
+        {/* Telephony / Exotel Call Data Tab - Only for non-RxOne agents */}
         {activeTab === "waybeoHeaders" && !isRxOneAgent && (
           <Card className="p-6">
             {call.waybeoHeaders && Object.keys(call.waybeoHeaders).length > 0 ? (
@@ -545,9 +646,9 @@ export default function CallDetailPage() {
                   <div className="space-y-6">
                     {/* Section 1: Start Event Data */}
                     <div>
-                      <h3 className="text-sm font-semibold text-slate-900 mb-2">Waybeo Start Event</h3>
+                      <h3 className="text-sm font-semibold text-slate-900 mb-2">Telephony Start Event</h3>
                       <p className="text-xs text-slate-500 mb-4">
-                        Data received from Waybeo in the WebSocket start event when the call was initiated. Contains call ID (UCID), customer number (DID), and VMN used for store code lookup.
+                        Data received in the WebSocket start event when the call was initiated. Contains call ID (UCID), customer number (DID), and VMN used for store code lookup.
                       </p>
 
                       {/* Key fields highlighted */}
@@ -571,7 +672,7 @@ export default function CallDetailPage() {
                         </div>
 
                         <div className="p-3 rounded-lg bg-amber-50 border border-amber-200">
-                          <p className="text-xs font-medium text-amber-500 uppercase mb-1">VMN (Kia Number)</p>
+                          <p className="text-xs font-medium text-amber-500 uppercase mb-1">VMN (Inbound Number)</p>
                           <p className="text-sm font-mono font-semibold text-amber-900">
                             {vmn || (
                               <span className="text-slate-400 font-normal">Not available</span>
@@ -652,8 +753,8 @@ export default function CallDetailPage() {
               })()
             ) : (
               <div className="text-center py-8">
-                <p className="text-slate-400 mb-2">No Waybeo call data recorded for this call.</p>
-                <p className="text-xs text-slate-400">Start event data is captured when Waybeo initiates the WebSocket connection.</p>
+                <p className="text-slate-400 mb-2">No telephony call data recorded for this call.</p>
+                <p className="text-xs text-slate-400">Start event data is captured when the telephony provider initiates the WebSocket connection.</p>
               </div>
             )}
           </Card>
@@ -728,10 +829,10 @@ export default function CallDetailPage() {
           </Card>
         )}
 
-        {/* Waybeo Payload Tab - Only for non-RxOne agents */}
+        {/* Exotel Payload Tab - Only for non-RxOne agents */}
         {activeTab === "waybeoPayload" && !isRxOneAgent && (
           <Card className="p-6">
-            <h3 className="text-sm font-semibold text-slate-900 mb-4">Waybeo Payload (Sent to Webhook)</h3>
+            <h3 className="text-sm font-semibold text-slate-900 mb-4">Exotel Payload (Sent to Webhook)</h3>
             {call.waybeoPayloadJson ? (
               <div className="bg-slate-900 rounded-lg p-4 overflow-x-auto">
                 <pre className="text-sm text-slate-100 font-mono whitespace-pre-wrap">

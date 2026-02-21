@@ -31,8 +31,8 @@ class GeminiSessionConfig:
     enable_input_transcription: bool = True
     enable_output_transcription: bool = True
 
-    # Barge-in / activity detection tuned for telephony
-    vad_silence_ms: int = 300
+    # Barge-in / activity detection tuned for telephony (short silence = faster turn-taking for single-word answers e.g. gender)
+    vad_silence_ms: int = 150
     vad_prefix_ms: int = 400
     activity_handling: str = "START_OF_ACTIVITY_INTERRUPTS"
     
@@ -173,7 +173,8 @@ class GeminiLiveSession:
                         "disabled": False,
                         "silence_duration_ms": self.cfg.vad_silence_ms,
                         "prefix_padding_ms": self.cfg.vad_prefix_ms,
-                        "end_of_speech_sensitivity": "END_SENSITIVITY_UNSPECIFIED",
+                        # HIGH = detect end of speech sooner (avoids bot getting stuck after short answers e.g. "male"/"female")
+                        "end_of_speech_sensitivity": "END_SENSITIVITY_HIGH",
                         "start_of_speech_sensitivity": "START_SENSITIVITY_UNSPECIFIED",
                     },
                     "activity_handling": self.cfg.activity_handling,

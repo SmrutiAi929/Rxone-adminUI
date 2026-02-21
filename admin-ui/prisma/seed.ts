@@ -337,8 +337,8 @@ Key Personality Traits
 - Accent: Soft North Indian with musical quality
 - Energy: Positive and encouraging`;
 
-// Default Waybeo payload template with dynamic placeholders
-// Waybeo only needs callId, command, bot_reference_id, and data_capture_status
+// Default Exotel payload template with dynamic placeholders
+// Exotel only needs callId, command, bot_reference_id, and data_capture_status
 const DEFAULT_WAYBEO_TEMPLATE = {
   callId: "{call_id}",
   command: "data_record",
@@ -348,13 +348,13 @@ const DEFAULT_WAYBEO_TEMPLATE = {
   ],
 };
 
-// Default SI payload template with dynamic placeholders
-// This is the ONLY format to be used for SI webhooks - matches Single Interface API spec exactly
+// Default RxOne (SI) payload template with dynamic placeholders
+// Used for RxOne webhook payload structure
 const DEFAULT_SI_TEMPLATE = {
   id: "bot_{call_id}",
   customer_name: "{customer_name}",
   call_ref_id: "{call_id}",
-  call_vendor: "Waybeo",
+  call_vendor: "Exotel",
   recording_url: "",
   start_time: "{start_time}",
   end_time: "{end_time}",
@@ -413,13 +413,13 @@ const DEFAULT_SI_TEMPLATE = {
   ],
 };
 
-// Default SI sample payload - exact format that SI webhook expects
+// Default RxOne sample payload - format expected by RxOne webhook
 // This serves as a reference for the correct structure
 const DEFAULT_SI_SAMPLE = {
   id: "bot_tPKimrd0xi_xCo6elE1W7",
   customer_name: "LakmeSalon",
   call_ref_id: "tPKimrd0xi_xCo6elE1W7",
-  call_vendor: "Waybeo",
+  call_vendor: "Exotel",
   recording_url: "",
   start_time: "2026-01-31 13:36:41",
   end_time: "2026-01-31 13:38:00",
@@ -555,7 +555,7 @@ async function main() {
   });
   console.log("Upserted Kia VoiceAgent v2:", kiaV2.id, "(slug: spotlight, TEST)");
   console.log("  → Data: /data/kia2/ (Gemini Live)");
-  console.log("  → SI Customer Name: LakmeSalon (test environment)");
+  console.log("  → RxOne Customer Name: LakmeSalon (test environment)");
 
   // Upsert Tata VoiceAgent - TEST
   const tata = await prisma.voiceAgent.upsert({
@@ -623,11 +623,12 @@ async function main() {
   const ROVA_INSTRUCTIONS = readPromptFile("rova_prompt.txt", "Healthcare assistant.");
   const ARTEMIS_DEMO_INSTRUCTIONS = readPromptFile("artemis_demo_prompt.txt", "Healthcare doctor info demo.");
 
-  // RxOne user_id (same for all); agent_id per agent for payload
+  // RxOne user_id (same for most); agent_id per agent for payload
   const RXONE_USER_ID = "bf340db3-512a-456f-be1f-d1dbd3ca93a6";
+  const RXONE_ARTEMIS_USER_ID = "77071afc-6bcc-4b15-8b93-31c4933dc93b";  // Artemis only (01143146492)
   const RXONE_AGENT_IDS: Record<string, string> = {
     "artemis-demo": "6978b2ea64b7d02ee9042b25",  // Artemis Demo: 01140847007
-    artemis: "ARTEMIS_AGENT_ID_TBD",              // Artemis: 01143146492 — replace with real agent_id when you have it
+    artemis: "6957df5e1475506fbd890364",         // Artemis: 01143146492
     gsdm: "698061fa7456e9a4551f2672",
     giva: "698061a87456e9a4551f2671",
     rova: "695e0dec8bcbc0b66a17aa46",
@@ -636,13 +637,19 @@ async function main() {
   // GIVA, Artemis, Rova, GSDM, Artemis Demo (healthcare / demo agents)
   const giva = await prisma.voiceAgent.upsert({
     where: { slug: "giva" },
-    update: { systemInstructions: GIVA_INSTRUCTIONS, rxoneUserId: RXONE_USER_ID, rxoneAgentId: RXONE_AGENT_IDS.giva },
+    update: {
+      systemInstructions: GIVA_INSTRUCTIONS,
+      rxoneUserId: RXONE_USER_ID,
+      rxoneAgentId: RXONE_AGENT_IDS.giva,
+      phoneNumber: "07948222444",
+      greeting: "Namaste behen, main GIVA hoon — Gujarat Sarkar ki taraf se garbhavati mahilaon ki sahayata ke liye ek empathetic voice assistant. Aap bataiye, main aaj aapki kaise madad kar sakti hoon?",
+    },
     create: {
       name: "GIVA",
       slug: "giva",
-      phoneNumber: "",
+      phoneNumber: "07948222444",
       engine: "PRIMARY",
-      greeting: "Hello! GIVA here. How can I help you today?",
+      greeting: "Namaste behen, main GIVA hoon — Gujarat Sarkar ki taraf se garbhavati mahilaon ki sahayata ke liye ek empathetic voice assistant. Aap bataiye, main aaj aapki kaise madad kar sakti hoon?",
       accent: "INDIAN",
       language: "HINDI",
       voiceName: "ANANYA",
@@ -659,37 +666,43 @@ async function main() {
     where: { slug: "artemis" },
     update: {
       systemInstructions: ARTEMIS_DEMO_INSTRUCTIONS,
-      rxoneUserId: RXONE_USER_ID,
+      rxoneUserId: RXONE_ARTEMIS_USER_ID,
       rxoneAgentId: RXONE_AGENT_IDS.artemis,
       phoneNumber: "01143146492",
+      greeting: "Namaskar, welcome to Artemis Hospital. How may I help you today?",
     },
     create: {
       name: "Artemis",
       slug: "artemis",
       phoneNumber: "01143146492",
       engine: "PRIMARY",
-      greeting: "Hello! Artemis here. How can I help you?",
+      greeting: "Namaskar, welcome to Artemis Hospital. How may I help you today?",
       accent: "INDIAN",
       language: "HINDI",
       voiceName: "ANANYA",
       isActive: true,
       isLive: false,
       systemInstructions: ARTEMIS_DEMO_INSTRUCTIONS,
-      rxoneUserId: RXONE_USER_ID,
+      rxoneUserId: RXONE_ARTEMIS_USER_ID,
       rxoneAgentId: RXONE_AGENT_IDS.artemis,
     },
   });
-  console.log("Upserted Artemis VoiceAgent:", artemis.id, "(same instructions & config as Artemis Demo; calling 01143146492)");
+  console.log("Upserted Artemis VoiceAgent:", artemis.id, "(01143146492; user_id/rxoneUserId for Artemis only)");
 
   const rova = await prisma.voiceAgent.upsert({
     where: { slug: "rova" },
-    update: { systemInstructions: ROVA_INSTRUCTIONS, rxoneUserId: RXONE_USER_ID, rxoneAgentId: RXONE_AGENT_IDS.rova },
+    update: {
+      systemInstructions: ROVA_INSTRUCTIONS,
+      rxoneUserId: RXONE_USER_ID,
+      rxoneAgentId: RXONE_AGENT_IDS.rova,
+      greeting: "Hello, this is ROVA – RxOne Voice Assistant. I'll help you raise a callback request for your healthcare needs.",
+    },
     create: {
       name: "ROVA",
       slug: "rova",
       phoneNumber: "",
       engine: "PRIMARY",
-      greeting: "Hello, this is ROVA – RxOne Voice Assistant. I'll help you raise a callback request for your healthcare needs. What can I help you with today?",
+      greeting: "Hello, this is ROVA – RxOne Voice Assistant. I'll help you raise a callback request for your healthcare needs.",
       accent: "INDIAN",
       language: "HINDI",
       voiceName: "ANANYA",
@@ -704,13 +717,19 @@ async function main() {
 
   const gsdm = await prisma.voiceAgent.upsert({
     where: { slug: "gsdm" },
-    update: { systemInstructions: GSDM_INSTRUCTIONS, rxoneUserId: RXONE_USER_ID, rxoneAgentId: RXONE_AGENT_IDS.gsdm },
+    update: {
+      systemInstructions: GSDM_INSTRUCTIONS,
+      rxoneUserId: RXONE_USER_ID,
+      rxoneAgentId: RXONE_AGENT_IDS.gsdm,
+      phoneNumber: "07941057770",
+      greeting: "नमस्कार! मैं गुजरात सरकार की तरफ से गुजस्किल सारथी बोल रही हूँ। मैं आपकी स्किल ट्रेनिंग, नौकरी, करियर मार्गदर्शन और शिकायत के लिए मदद कर सकती हूँ। आप किस तरह की मदद चाहते हैं?",
+    },
     create: {
       name: "GSDM (Saarthi)",
       slug: "gsdm",
-      phoneNumber: "",
+      phoneNumber: "07941057770",
       engine: "PRIMARY",
-      greeting: "Namaste! GSDM Saarthi. How can I help?",
+      greeting: "नमस्कार! मैं गुजरात सरकार की तरफ से गुजस्किल सारथी बोल रही हूँ। मैं आपकी स्किल ट्रेनिंग, नौकरी, करियर मार्गदर्शन और शिकायत के लिए मदद कर सकती हूँ। आप किस तरह की मदद चाहते हैं?",
       accent: "INDIAN",
       language: "HINDI",
       voiceName: "ANANYA",
@@ -730,13 +749,14 @@ async function main() {
       rxoneUserId: RXONE_USER_ID,
       rxoneAgentId: RXONE_AGENT_IDS["artemis-demo"],
       phoneNumber: "01140847007",
+      greeting: "Namaskar, welcome to Artemis Hospital. How may I help you today?",
     },
     create: {
       name: "Artemis Demo",
       slug: "artemis-demo",
       phoneNumber: "01140847007",
       engine: "PRIMARY",
-      greeting: "Hello! Artemis Demo. Ask about doctors.",
+      greeting: "Namaskar, welcome to Artemis Hospital. How may I help you today?",
       accent: "INDIAN",
       language: "HINDI",
       voiceName: "ANANYA",
@@ -795,6 +815,106 @@ async function main() {
     console.log("Created call flow for Kia v2");
   }
 
+  // Add call flow for GIVA (maternity schemes)
+  const existingCallFlowGiva = await prisma.callFlow.findUnique({ where: { voiceAgentId: giva.id } });
+  if (!existingCallFlowGiva) {
+    await prisma.callFlow.create({
+      data: {
+        voiceAgentId: giva.id,
+        greeting: "Namaste behen, main GIVA hoon — Gujarat Sarkar ki taraf se garbhavati mahilaon ki sahayata ke liye ek empathetic voice assistant. Aap bataiye, main aaj aapki kaise madad kar sakti hoon?",
+        steps: {
+          create: [
+            { order: 0, title: "Caller name", content: "Ask caller's name in a friendly way.", enabled: true },
+            { order: 1, title: "Scheme interest", content: "Ask which scheme they want to know about (MMY, NAMO Shree, KPSY, or general).", enabled: true },
+            { order: 2, title: "Eligibility & benefits", content: "Explain eligibility, benefits, documents, and how to apply for the chosen scheme.", enabled: true },
+            { order: 3, title: "Close", content: "Summarise and ask if they need anything else; offer to transfer to human if needed.", enabled: true },
+          ],
+        },
+      },
+    });
+    console.log("Created call flow for GIVA");
+  }
+
+  // Add call flow for GSDM (Saarthi / skill programs)
+  const existingCallFlowGsdm = await prisma.callFlow.findUnique({ where: { voiceAgentId: gsdm.id } });
+  if (!existingCallFlowGsdm) {
+    await prisma.callFlow.create({
+      data: {
+        voiceAgentId: gsdm.id,
+        greeting: "नमस्कार! मैं गुजरात सरकार की तरफ से गुजस्किल सारथी बोल रही हूँ। मैं आपकी स्किल ट्रेनिंग, नौकरी, करियर मार्गदर्शन और शिकायत के लिए मदद कर सकती हूँ। आप किस तरह की मदद चाहते हैं?",
+        steps: {
+          create: [
+            { order: 0, title: "Caller name", content: "Ask caller's name.", enabled: true },
+            { order: 1, title: "Program interest", content: "Ask which skill program or topic they are interested in.", enabled: true },
+            { order: 2, title: "Details & eligibility", content: "Explain program details, eligibility, and next steps.", enabled: true },
+            { order: 3, title: "Close", content: "Summarise and ask if they need more help; offer transfer if needed.", enabled: true },
+          ],
+        },
+      },
+    });
+    console.log("Created call flow for GSDM");
+  }
+
+  // Add call flow for Artemis (doctor appointment)
+  const existingCallFlowArtemis = await prisma.callFlow.findUnique({ where: { voiceAgentId: artemis.id } });
+  if (!existingCallFlowArtemis) {
+    await prisma.callFlow.create({
+      data: {
+        voiceAgentId: artemis.id,
+        greeting: "Namaskar, welcome to Artemis Hospital. How may I help you today?",
+        steps: {
+          create: [
+            { order: 0, title: "Caller & patient", content: "Ask caller name and patient name (if different).", enabled: true },
+            { order: 1, title: "Doctor selection", content: "Ask which doctor or department they want to book with.", enabled: true },
+            { order: 2, title: "Date & time", content: "Collect preferred date and time for appointment.", enabled: true },
+            { order: 3, title: "Confirm & close", content: "Confirm details, give next steps, and ask if they need anything else or transfer.", enabled: true },
+          ],
+        },
+      },
+    });
+    console.log("Created call flow for Artemis");
+  }
+
+  // Add call flow for Artemis Demo
+  const existingCallFlowArtemisDemo = await prisma.callFlow.findUnique({ where: { voiceAgentId: artemisDemo.id } });
+  if (!existingCallFlowArtemisDemo) {
+    await prisma.callFlow.create({
+      data: {
+        voiceAgentId: artemisDemo.id,
+        greeting: "Namaskar, welcome to Artemis Hospital. How may I help you today?",
+        steps: {
+          create: [
+            { order: 0, title: "Caller & patient", content: "Ask caller name and patient name (if different).", enabled: true },
+            { order: 1, title: "Doctor selection", content: "Ask which doctor or department they want to book with.", enabled: true },
+            { order: 2, title: "Date & time", content: "Collect preferred date and time for appointment.", enabled: true },
+            { order: 3, title: "Confirm & close", content: "Confirm details and ask if they need anything else or transfer.", enabled: true },
+          ],
+        },
+      },
+    });
+    console.log("Created call flow for Artemis Demo");
+  }
+
+  // Add call flow for ROVA (healthcare callback)
+  const existingCallFlowRova = await prisma.callFlow.findUnique({ where: { voiceAgentId: rova.id } });
+  if (!existingCallFlowRova) {
+    await prisma.callFlow.create({
+      data: {
+        voiceAgentId: rova.id,
+        greeting: "Hello, this is ROVA – RxOne Voice Assistant. I'll help you raise a callback request for your healthcare needs.",
+        steps: {
+          create: [
+            { order: 0, title: "Caller name", content: "Ask caller's name.", enabled: true },
+            { order: 1, title: "Reason & location", content: "Ask reason for callback and location/preference (doctor, hospital, etc.).", enabled: true },
+            { order: 2, title: "Callback details", content: "Collect contact and preferred time for callback.", enabled: true },
+            { order: 3, title: "Confirm & close", content: "Confirm callback request and close; offer transfer if needed.", enabled: true },
+          ],
+        },
+      },
+    });
+    console.log("Created call flow for ROVA");
+  }
+
   // Add default guardrails for Kia v1 if none exist
   const existingGuardrailsV1 = await prisma.guardrail.count({
     where: { voiceAgentId: kiaV1.id },
@@ -847,6 +967,23 @@ async function main() {
       ],
     });
     console.log("Created guardrails for Kia v2");
+  }
+
+  // Add default guardrails for RxOne agents (giva, artemis, artemis-demo, rova, gsdm) if none exist
+  const RXONE_DEFAULT_GUARDRAILS = [
+    { name: "Stay on topic", description: "Healthcare and appointment scope only", ruleText: "Only discuss hospital services, appointments, doctor information, and related queries. Politely decline off-topic requests (e.g. general knowledge, other businesses).", enabled: true },
+    { name: "No medical advice", description: "Do not diagnose or prescribe", ruleText: "Do not give medical advice, diagnoses, or treatment recommendations. Direct callers to consult a doctor or visit the hospital for medical concerns.", enabled: true },
+    { name: "Professional tone", description: "Respectful and empathetic", ruleText: "Maintain a professional, respectful, and empathetic tone at all times. Use appropriate language and avoid slang or casual remarks that could be misunderstood.", enabled: true },
+    { name: "Patient privacy", description: "Do not share or infer sensitive data", ruleText: "Do not share or infer sensitive patient information beyond what is needed for the conversation. Do not confirm or deny if someone is a patient.", enabled: true },
+  ];
+  for (const agent of [{ id: giva.id, slug: "giva" }, { id: artemis.id, slug: "artemis" }, { id: artemisDemo.id, slug: "artemis-demo" }, { id: rova.id, slug: "rova" }, { id: gsdm.id, slug: "gsdm" }]) {
+    const count = await prisma.guardrail.count({ where: { voiceAgentId: agent.id } });
+    if (count === 0) {
+      await prisma.guardrail.createMany({
+        data: RXONE_DEFAULT_GUARDRAILS.map((g) => ({ ...g, voiceAgentId: agent.id })),
+      });
+      console.log(`Created default guardrails for RxOne agent: ${agent.slug}`);
+    }
   }
 
   // Seed VMN to Store Code mappings for Kia v2 (spotlight)

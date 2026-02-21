@@ -4,9 +4,11 @@ import { prisma } from "@/lib/prisma";
 interface ExtractedData {
   doctor_name?: string;
   test_drive_interest?: string;
+  caller_name?: string;
+  patient_name?: string;
 }
 
-// SI Webhook Payload format (the actual payload structure)
+// RxOne / SI Webhook Payload format (the actual payload structure)
 interface ResponseDataItem {
   key_value: string;
   key_response: string;
@@ -39,8 +41,10 @@ function getResponseValue(responseData: ResponseDataItem[] | undefined, keyValue
  * - period: "today" | "7d" | "30d" | "90d" | "all" (default: "30d")
  * - startDate: ISO date string for custom range
  * - endDate: ISO date string for custom range
- * - hospitalCode: Filter by store code
- * - doctorProfile: Filter by doctor
+ * - storeCode | hospitalCode: Filter by store code
+ * - doctorName | doctorProfile: Filter by doctor (substring)
+ * - callerName: Filter by caller name (substring, RxOne)
+ * - patientName: Filter by patient name (substring, RxOne)
  * - testDrive: Filter by test drive interest (yes/no)
  */
 export async function GET(
@@ -52,8 +56,10 @@ export async function GET(
     const period = searchParams.get("period") || "30d";
     const customStartDate = searchParams.get("startDate");
     const customEndDate = searchParams.get("endDate");
-    const filterStoreCode = searchParams.get("hospitalCode");
-    const filterDoctor = searchParams.get("doctorProfile");
+    const filterStoreCode = searchParams.get("storeCode") || searchParams.get("hospitalCode");
+    const filterDoctor = searchParams.get("doctorName") || searchParams.get("doctorProfile");
+    const filterCallerName = searchParams.get("callerName");
+    const filterPatientName = searchParams.get("patientName");
     const filterTestDrive = searchParams.get("testDrive");
 
     // Calculate date range
@@ -119,19 +125,23 @@ export async function GET(
       orderBy: { startedAt: "asc" },
     });
 
-    // Extract store codes, doctors, test drive from calls
+    // Extract store codes, doctors, caller/patient, test drive from calls
     const processedCalls = calls.map((call) => {
       const extracted = call.extractedData as unknown as ExtractedData | null;
       const payload = call.payloadJson as unknown as SIPayloadData | null;
       
-      // Store code can be in "store" or "store_code" field (SI payload format)
+      // Store code can be in "store" or "store_code" field (RxOne payload format)
       const hospitalCode = payload?.store_code?.toString() || payload?.store?.toString() || null;
       
-      // Doctor: first try SI payload response_data, then extractedData
+      // Doctor: first try RxOne payload response_data, then extractedData
       const doctorProfileFromPayload = getResponseValue(payload?.response_data, "model");
       const doctorProfile = doctorProfileFromPayload || extracted?.doctor_name || null;
       
-      // Test drive: first try SI payload response_data, then extractedData
+      // Caller / patient (RxOne healthcare)
+      const callerName = (extracted?.caller_name || "").trim() || null;
+      const patientName = (extracted?.patient_name || "").trim() || null;
+      
+      // Test drive: first try RxOne payload response_data, then extractedData
       const testDriveFromPayload = getResponseValue(payload?.response_data, "test_drive");
       const testDrive = (testDriveFromPayload || extracted?.test_drive_interest || "").toLowerCase() || null;
       
@@ -139,6 +149,8 @@ export async function GET(
         ...call,
         hospitalCode,
         doctorProfile,
+        callerName,
+        patientName,
         testDrive,
       };
     });
@@ -150,7 +162,16 @@ export async function GET(
       filteredCalls = filteredCalls.filter((c) => c.hospitalCode === filterStoreCode);
     }
     if (filterDoctor) {
-      filteredCalls = filteredCalls.filter((c) => c.doctorProfile === filterDoctor);
+      const q = filterDoctor.trim().toLowerCase();
+      filteredCalls = filteredCalls.filter((c) => (c.doctorProfile || "").toLowerCase().includes(q));
+    }
+    if (filterCallerName) {
+      const q = filterCallerName.trim().toLowerCase();
+      filteredCalls = filteredCalls.filter((c) => (c.callerName || "").toLowerCase().includes(q));
+    }
+    if (filterPatientName) {
+      const q = filterPatientName.trim().toLowerCase();
+      filteredCalls = filteredCalls.filter((c) => (c.patientName || "").toLowerCase().includes(q));
     }
     if (filterTestDrive) {
       filteredCalls = filteredCalls.filter((c) => {
@@ -278,6 +299,7 @@ export async function GET(
       outcomeDistribution,
       sentimentDistribution,
       hospitalCodeDistribution,
+      storeCodeDistribution: hospitalCodeDistribution, // alias for frontend
       doctorProfileDistribution,
       testDriveDistribution,
       period,

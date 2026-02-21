@@ -59,6 +59,7 @@ interface Analytics {
     unknown: number;
   };
   storeCodeDistribution?: Record<string, number>;
+  hospitalCodeDistribution?: Record<string, number>;
   carModelDistribution?: Record<string, number>;
   testDriveDistribution?: { yes: number; no: number; unknown: number };
 }
@@ -101,6 +102,9 @@ export default function VoiceAgentOverviewPage() {
     storeCode: "",
     carModel: "",
     testDrive: "",
+    doctorName: "",
+    callerName: "",
+    patientName: "",
   });
 
   useEffect(() => {
@@ -115,6 +119,9 @@ export default function VoiceAgentOverviewPage() {
     if (filters.storeCode) urlParams.set("storeCode", filters.storeCode);
     if (filters.carModel) urlParams.set("carModel", filters.carModel);
     if (filters.testDrive) urlParams.set("testDrive", filters.testDrive);
+    if (filters.doctorName) urlParams.set("doctorName", filters.doctorName);
+    if (filters.callerName) urlParams.set("callerName", filters.callerName);
+    if (filters.patientName) urlParams.set("patientName", filters.patientName);
 
     const analyticsUrl = `/api/voiceagents/${params.id}/analytics?${urlParams}`;
     const callsUrl = `/api/voiceagents/${params.id}/calls?limit=5&${urlParams}`;
@@ -130,7 +137,7 @@ export default function VoiceAgentOverviewPage() {
         setRecentCalls(callsData.calls || []);
       })
       .finally(() => setLoading(false));
-  }, [params.id, period, customRange.start, customRange.end, filters.storeCode, filters.carModel, filters.testDrive]);
+  }, [params.id, period, customRange.start, customRange.end, filters.storeCode, filters.carModel, filters.testDrive, filters.doctorName, filters.callerName, filters.patientName]);
 
   const formatDuration = (seconds: number) => {
     if (seconds < 60) return `${seconds}s`;
@@ -186,12 +193,27 @@ export default function VoiceAgentOverviewPage() {
   if (!agent) return <p className="text-red-500">VoiceAgent not found</p>;
 
   const isHealthcare = ["artemis", "rova", "artemis-demo"].includes(agent.slug);
+  const isRxOne = ["giva", "gsdm", "rova", "artemis", "artemis-demo"].includes(agent.slug);
+  const isArtemisOrDemo = ["artemis", "artemis-demo"].includes(agent.slug);
+  const isGivaOrGsdm = ["giva", "gsdm"].includes(agent.slug);
   const labels = {
     model: isHealthcare ? "Doctor" : "Car Model",
     models: isHealthcare ? "Doctor Profiles" : "Car Models",
     interest: isHealthcare ? "Appointment Interest" : "Test Drive Interest",
     interestShort: isHealthcare ? "Appointment" : "Test Drive",
+    storeCode: isRxOne ? "Location" : "Store Code",
+    storeCodeAll: isRxOne ? "All Locations" : "All Stores",
+    storeCodeBy: isRxOne ? "By Location" : "By Store Code",
+    schemeName: "Scheme Name",
+    schemeNameAll: "All Schemes",
+    schemeNameBy: "By Scheme Name",
   };
+  // Artemis/Artemis Demo: Doctor, Caller, Patient name only. GIVA/GSDM: only scheme name. ROVA: Location + Doctor + Appointment. non-RxOne: Store Code + Car Model + Test Drive.
+  const showStoreCodeFilter = !isArtemisOrDemo;
+  const showSchemeNameFilter = isGivaOrGsdm;
+  const showCarModelFilter = !isRxOne;
+  const showTestDriveFilter = !isRxOne;
+  const showHealthcareNameFilters = isArtemisOrDemo; // Doctor, Caller, Patient name
 
   const outcomeData = analytics ? [
     { name: "Complete", value: analytics.outcomeDistribution.complete, color: OUTCOME_COLORS.complete },
@@ -252,57 +274,114 @@ export default function VoiceAgentOverviewPage() {
         </div>
       </div>
 
-      {/* Filters Row */}
-      <Card className="p-4">
-        <div className="flex flex-wrap items-end gap-4">
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Store Code</label>
-            <select
-              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm min-w-[140px]"
-              value={filters.storeCode}
-              onChange={(e) => setFilters({ ...filters, storeCode: e.target.value })}
-            >
-              <option value="">All Stores</option>
-              {analytics?.storeCodeDistribution && Object.keys(analytics.storeCodeDistribution).map((code) => (
-                <option key={code} value={code}>{code} ({analytics.storeCodeDistribution?.[code]})</option>
-              ))}
-            </select>
+      {/* Filters Row: Artemis/Artemis Demo = Doctor, Caller, Patient; GIVA/GSDM = Scheme Name only; ROVA = Location + Doctor + Appointment; non-RxOne = Store Code + Car Model + Test Drive */}
+      {(showStoreCodeFilter || showSchemeNameFilter || showCarModelFilter || showTestDriveFilter || showHealthcareNameFilters) && (
+        <Card className="p-4">
+          <div className="flex flex-wrap items-end gap-4">
+            {showHealthcareNameFilters && (
+              <>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Doctor Name</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Dr. Arpit Jain"
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm min-w-[140px]"
+                    value={filters.doctorName}
+                    onChange={(e) => setFilters({ ...filters, doctorName: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Caller Name</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Gouri"
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm min-w-[120px]"
+                    value={filters.callerName}
+                    onChange={(e) => setFilters({ ...filters, callerName: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">Patient Name</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Sneha"
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm min-w-[120px]"
+                    value={filters.patientName}
+                    onChange={(e) => setFilters({ ...filters, patientName: e.target.value })}
+                  />
+                </div>
+              </>
+            )}
+            {showStoreCodeFilter && !showSchemeNameFilter && (
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">{labels.storeCode}</label>
+                <select
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm min-w-[140px]"
+                  value={filters.storeCode}
+                  onChange={(e) => setFilters({ ...filters, storeCode: e.target.value })}
+                >
+                  <option value="">{labels.storeCodeAll}</option>
+                  {(analytics?.storeCodeDistribution || analytics?.hospitalCodeDistribution) && Object.keys(analytics?.storeCodeDistribution || analytics?.hospitalCodeDistribution || {}).map((code) => (
+                    <option key={code} value={code}>{code} ({(analytics?.storeCodeDistribution || analytics?.hospitalCodeDistribution)?.[code]})</option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {showSchemeNameFilter && (
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">{labels.schemeName}</label>
+                <select
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm min-w-[140px]"
+                  value={filters.storeCode}
+                  onChange={(e) => setFilters({ ...filters, storeCode: e.target.value })}
+                >
+                  <option value="">{labels.schemeNameAll}</option>
+                  {(analytics?.storeCodeDistribution || analytics?.hospitalCodeDistribution) && Object.keys(analytics?.storeCodeDistribution || analytics?.hospitalCodeDistribution || {}).map((code) => (
+                    <option key={code} value={code}>{code} ({(analytics?.storeCodeDistribution || analytics?.hospitalCodeDistribution)?.[code]})</option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {showCarModelFilter && (
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">{labels.model}</label>
+                <select
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm min-w-[140px]"
+                  value={filters.carModel}
+                  onChange={(e) => setFilters({ ...filters, carModel: e.target.value })}
+                >
+                  <option value="">All {labels.models}</option>
+                  {analytics?.carModelDistribution && Object.keys(analytics.carModelDistribution).map((model) => (
+                    <option key={model} value={model}>{model} ({analytics.carModelDistribution?.[model]})</option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {showTestDriveFilter && (
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">{labels.interestShort}</label>
+                <select
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm min-w-[120px]"
+                  value={filters.testDrive}
+                  onChange={(e) => setFilters({ ...filters, testDrive: e.target.value })}
+                >
+                  <option value="">All</option>
+                  <option value="yes">Yes ({analytics?.testDriveDistribution?.yes || 0})</option>
+                  <option value="no">No ({analytics?.testDriveDistribution?.no || 0})</option>
+                </select>
+              </div>
+            )}
+            {(filters.storeCode || filters.carModel || filters.testDrive || filters.doctorName || filters.callerName || filters.patientName) && (
+              <button
+                onClick={() => setFilters({ storeCode: "", carModel: "", testDrive: "", doctorName: "", callerName: "", patientName: "" })}
+                className="text-sm text-slate-500 hover:text-slate-700 px-2 py-2"
+              >
+                Clear filters
+              </button>
+            )}
           </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">{labels.model}</label>
-            <select
-              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm min-w-[140px]"
-              value={filters.carModel}
-              onChange={(e) => setFilters({ ...filters, carModel: e.target.value })}
-            >
-              <option value="">All {labels.models}</option>
-              {analytics?.carModelDistribution && Object.keys(analytics.carModelDistribution).map((model) => (
-                <option key={model} value={model}>{model} ({analytics.carModelDistribution?.[model]})</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">{labels.interestShort}</label>
-            <select
-              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm min-w-[120px]"
-              value={filters.testDrive}
-              onChange={(e) => setFilters({ ...filters, testDrive: e.target.value })}
-            >
-              <option value="">All</option>
-              <option value="yes">Yes ({analytics?.testDriveDistribution?.yes || 0})</option>
-              <option value="no">No ({analytics?.testDriveDistribution?.no || 0})</option>
-            </select>
-          </div>
-          {(filters.storeCode || filters.carModel || filters.testDrive) && (
-            <button
-              onClick={() => setFilters({ storeCode: "", carModel: "", testDrive: "" })}
-              className="text-sm text-slate-500 hover:text-slate-700 px-2 py-2"
-            >
-              Clear filters
-            </button>
-          )}
-        </div>
-      </Card>
+        </Card>
+      )}
 
       {/* Stats Cards Row */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -472,44 +551,53 @@ export default function VoiceAgentOverviewPage() {
         </Card>
       </div>
 
-      {/* Additional Charts Row */}
-      <div className="grid gap-6 lg:grid-cols-3">
-        {/* Store Code Distribution */}
-        <Card className="p-6">
-          <h3 className="text-sm font-semibold text-slate-900 mb-4">By Store Code</h3>
-          {analytics?.storeCodeDistribution && Object.keys(analytics.storeCodeDistribution).length > 0 ? (
-            <ResponsiveContainer width="100%" height={220}>
-              <BarChart
-                data={Object.entries(analytics.storeCodeDistribution)
-                  .filter(([name]) => name && name.trim() !== "")
-                  .sort(([, a], [, b]) => b - a)
-                  .slice(0, 5)
-                  .map(([name, value]) => ({ name, value }))}
-                layout="vertical"
-                margin={{ left: 10, right: 20, top: 10, bottom: 10 }}
-              >
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                <XAxis type="number" tick={{ fontSize: 11, fill: "#64748b" }} />
-                <YAxis
-                  type="category"
-                  dataKey="name"
-                  tick={{ fontSize: 10, fill: "#64748b" }}
-                  width={70}
-                  tickLine={false}
-                  axisLine={false}
-                />
-                <Tooltip contentStyle={{ backgroundColor: "#fff", border: "1px solid #e2e8f0", borderRadius: "8px", fontSize: "12px" }} />
-                <Bar dataKey="value" fill="#6366f1" radius={[0, 4, 4, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          ) : (
-            <div className="flex items-center justify-center h-48 text-slate-400 text-sm">
-              No store data available
-            </div>
-          )}
-        </Card>
+      {/* Additional Charts Row: hide Store/Location for Artemis/Demo; Scheme for GIVA/GSDM; Car Model & Test Drive only for non-RxOne */}
+      {(() => {
+        const chartCount = (showStoreCodeFilter || showSchemeNameFilter ? 1 : 0) + (showCarModelFilter ? 1 : 0) + (showTestDriveFilter ? 1 : 0);
+        return chartCount > 0 ? (
+      <div className={`grid gap-6 ${chartCount === 1 ? "lg:grid-cols-1" : chartCount === 2 ? "lg:grid-cols-2" : "lg:grid-cols-3"}`}>
+        {/* Store Code / Location / Scheme Name Distribution - hidden for Artemis & Artemis Demo */}
+        {(showStoreCodeFilter || showSchemeNameFilter) && (
+          <Card className="p-6">
+            <h3 className="text-sm font-semibold text-slate-900 mb-4">{showSchemeNameFilter ? labels.schemeNameBy : labels.storeCodeBy}</h3>
+            {(() => {
+              const dist = analytics?.storeCodeDistribution || analytics?.hospitalCodeDistribution;
+              return dist && Object.keys(dist).length > 0 ? (
+                <ResponsiveContainer width="100%" height={220}>
+                  <BarChart
+                    data={Object.entries(dist)
+                      .filter(([name]) => name && name.trim() !== "")
+                      .sort(([, a], [, b]) => b - a)
+                      .slice(0, 5)
+                      .map(([name, value]) => ({ name, value }))}
+                    layout="vertical"
+                    margin={{ left: 10, right: 20, top: 10, bottom: 10 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                    <XAxis type="number" tick={{ fontSize: 11, fill: "#64748b" }} />
+                    <YAxis
+                      type="category"
+                      dataKey="name"
+                      tick={{ fontSize: 10, fill: "#64748b" }}
+                      width={70}
+                      tickLine={false}
+                      axisLine={false}
+                    />
+                    <Tooltip contentStyle={{ backgroundColor: "#fff", border: "1px solid #e2e8f0", borderRadius: "8px", fontSize: "12px" }} />
+                    <Bar dataKey="value" fill="#6366f1" radius={[0, 4, 4, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              ) : (
+                <div className="flex items-center justify-center h-48 text-slate-400 text-sm">
+                  No {showSchemeNameFilter ? "scheme" : labels.storeCode.toLowerCase()} data available
+                </div>
+              );
+            })()}
+          </Card>
+        )}
 
-        {/* Car Model Distribution */}
+        {/* Car Model Distribution - only for non-RxOne */}
+        {showCarModelFilter && (
         <Card className="p-6">
           <h3 className="text-sm font-semibold text-slate-900 mb-4">By {labels.model}</h3>
           {analytics?.carModelDistribution && Object.keys(analytics.carModelDistribution).length > 0 ? (
@@ -543,8 +631,10 @@ export default function VoiceAgentOverviewPage() {
             </div>
           )}
         </Card>
+        )}
 
-        {/* Test Drive Distribution */}
+        {/* Test Drive Distribution - only for non-RxOne */}
+        {showTestDriveFilter && (
         <Card className="p-6">
           <h3 className="text-sm font-semibold text-slate-900 mb-4">{labels.interest}</h3>
           {analytics?.testDriveDistribution && (analytics.testDriveDistribution.yes > 0 || analytics.testDriveDistribution.no > 0) ? (
@@ -594,7 +684,10 @@ export default function VoiceAgentOverviewPage() {
             </div>
           )}
         </Card>
+        )}
       </div>
+        ) : null;
+      })()}
 
       {/* Recent Calls Table */}
       <Card className="p-6">

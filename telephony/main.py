@@ -373,18 +373,56 @@ def _is_data_response(text: str) -> bool:
     return False
 
 
+# Common English words in healthcare/booking context (not noise)
+_COMMON_ENGLISH_WORDS = frozenset({
+    "the", "is", "are", "what", "your", "name", "patient", "doctor", "gender", "age",
+    "male", "female", "thank", "appointment", "booking", "please", "have", "need",
+    "want", "call", "number", "yes", "no", "ok", "okay", "and", "for", "with", "from",
+})
+
+
+def _is_likely_gibberish_or_noise(text: str) -> bool:
+    """
+    Detect if transcription is likely STT noise/gibberish (e.g. background sound
+    or misrecognized audio). Such text should NOT trigger a language switch
+    (treat as Category A). Example: "Pechę, du meine, wo so mit".
+    """
+    if not text or len(text.strip()) < 10:
+        return False
+    words = [w.strip(".,!?;:\"'()").lower() for w in text.split() if len(w.strip(".,!?;:\"'()")) > 1]
+    if len(words) < 4:
+        return False
+    # Count how many words are recognizable Hindi or common English
+    recognizable = sum(
+        1 for w in words
+        if w in _HINDI_WORDS or w in _COMMON_ENGLISH_WORDS
+    )
+    # If 4+ words but fewer than 2 recognizable, treat as noise (don't switch language)
+    if recognizable < 2:
+        return True
+    # Diacritics like ę, ö, ü often indicate European-language STT misrecognition
+    if any(c in text for c in "ęėøōöüäæß"):
+        return True
+    return False
+
+
 def _detect_language(text: str) -> tuple:
     """
     Detect language and category from transcription text.
     Returns (language, category):
       ("hindi", "A"|"B"), ("english", "A"|"B"), ("unknown", "A")
 
-    Category A: Names, single words, car models, emails, data responses
-               — do NOT change language state.
+    Category A: Names, single words, car models, emails, data responses,
+               or likely noise/gibberish — do NOT change language state.
     Category B: Full conversational sentence (4+ meaningful words,
                NOT a data response) — CHANGES language state.
     """
     if not text or not text.strip():
+        return ("unknown", "A")
+
+    # ── Always Category A: likely STT noise/gibberish (no real speech) ──
+    # Avoids switching language on e.g. "Pechę, du meine, wo so mit"
+    if _is_likely_gibberish_or_noise(text):
         return ("unknown", "A")
 
     # ── Always Category A: emails, phone numbers, single-word items ──
@@ -854,7 +892,7 @@ def _read_prompt_from_file(agent: str) -> str:
 
 
 # Agents that must say the full greeting clearly without skipping lines (GSDM, GIVA, ROVA)
-CLEAR_SPEECH_AGENTS = ("gsdm", "giva", "rova", "artemis")
+CLEAR_SPEECH_AGENTS = ("gsdm", "giva", "rova", "artemis", "artemis-demo")
 
 CLEAR_SPEECH_PREFIX = """CRITICAL — SPEECH AND GREETING (MUST FOLLOW):
 - Say the opening greeting EXACTLY as written, line by line, in order. Do NOT skip ANY line.
@@ -1800,7 +1838,7 @@ async def handle_client(connection):
         enable_affective_dialog=False,  # Disabled: prevent excited/emotional voice variations
         enable_input_transcription=True,   # Enable for transcript capture
         enable_output_transcription=True,  # Enable for transcript capture
-        vad_silence_ms=300,   # Less aggressive to reduce dropped turns
+        vad_silence_ms=150,   # Short silence so single-word answers (gender, age, yes/no) finalize quickly; avoids pause at gender check
         vad_prefix_ms=400,    # Higher prefix padding to prevent cutting off speech early
         activity_handling="START_OF_ACTIVITY_INTERRUPTS",
     )
@@ -2026,7 +2064,7 @@ async def handle_client(connection):
                     enable_affective_dialog=False,
                     enable_input_transcription=True,
                     enable_output_transcription=True,
-                    vad_silence_ms=300,
+                    vad_silence_ms=150,   # Short silence for single-word answers (gender, age) so no pause at gender check
                     vad_prefix_ms=200,
                     activity_handling="START_OF_ACTIVITY_INTERRUPTS",
                 )
