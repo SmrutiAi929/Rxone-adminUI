@@ -969,18 +969,46 @@ async function main() {
     console.log("Created guardrails for Kia v2");
   }
 
-  // Add default guardrails for RxOne agents (giva, artemis, artemis-demo, rova, gsdm) if none exist
-  const RXONE_DEFAULT_GUARDRAILS = [
+  // Guardrails: agent-specific (GIVA = maternity/schemes, GSDM = skill/jobs, Artemis/Rova = hospital/appointments)
+  const HOSPITAL_RXONE_GUARDRAILS = [
     { name: "Stay on topic", description: "Healthcare and appointment scope only", ruleText: "Only discuss hospital services, appointments, doctor information, and related queries. Politely decline off-topic requests (e.g. general knowledge, other businesses).", enabled: true },
     { name: "No medical advice", description: "Do not diagnose or prescribe", ruleText: "Do not give medical advice, diagnoses, or treatment recommendations. Direct callers to consult a doctor or visit the hospital for medical concerns.", enabled: true },
     { name: "Professional tone", description: "Respectful and empathetic", ruleText: "Maintain a professional, respectful, and empathetic tone at all times. Use appropriate language and avoid slang or casual remarks that could be misunderstood.", enabled: true },
     { name: "Patient privacy", description: "Do not share or infer sensitive data", ruleText: "Do not share or infer sensitive patient information beyond what is needed for the conversation. Do not confirm or deny if someone is a patient.", enabled: true },
   ];
-  for (const agent of [{ id: giva.id, slug: "giva" }, { id: artemis.id, slug: "artemis" }, { id: artemisDemo.id, slug: "artemis-demo" }, { id: rova.id, slug: "rova" }, { id: gsdm.id, slug: "gsdm" }]) {
+  const GIVA_GUARDRAILS = [
+    { name: "Stay on topic", description: "Maternity schemes and pregnancy support only", ruleText: "Only discuss Gujarat government maternity schemes, pregnancy support, nutrition (1000 days), emotional support, and doctor connection. Politely decline off-topic requests (e.g. general knowledge, other businesses).", enabled: true },
+    { name: "No medical advice", description: "Do not diagnose or prescribe", ruleText: "Do not give medical advice, diagnoses, or prescriptions. For danger signs (bleeding, severe pain, reduced movement) urge immediate doctor visit. Encourage institutional delivery.", enabled: true },
+    { name: "Professional tone", description: "Respectful and empathetic", ruleText: "Maintain a warm, motherly, professional, and empathetic tone. Use appropriate language and culturally familiar terms (ASHA Didi, Mamta Divas).", enabled: true },
+    { name: "Caller privacy", description: "Do not share or infer sensitive data", ruleText: "Do not share or infer sensitive caller information beyond what is needed for the conversation.", enabled: true },
+  ];
+  const GSDM_GUARDRAILS = [
+    { name: "Stay on topic", description: "Skill development, career, jobs, grievances only", ruleText: "Only discuss skill development programs (PMKVY, MBKVY, etc.), career guidance, job/placement information, and grievance registration. Politely decline off-topic requests (e.g. healthcare, other departments).", enabled: true },
+    { name: "No job guarantee", description: "Do not promise placement", ruleText: "Never guarantee a job or placement. Use phrases like 'opportunities are available', 'possibility as per eligibility'. Do not promise salary or specific outcomes.", enabled: true },
+    { name: "Professional tone", description: "Respectful and clear", ruleText: "Maintain a professional, respectful, and clear tone. Speak slowly and use simple words. Never rush the caller.", enabled: true },
+    { name: "Caller privacy", description: "Do not share or infer sensitive data", ruleText: "Do not share or infer sensitive caller information beyond what is needed for the service or grievance process. Never ask for unnecessary personal details.", enabled: true },
+  ];
+
+  // GIVA: replace guardrails so they match maternity/schemes prompt
+  await prisma.guardrail.deleteMany({ where: { voiceAgentId: giva.id } });
+  await prisma.guardrail.createMany({
+    data: GIVA_GUARDRAILS.map((g) => ({ ...g, voiceAgentId: giva.id })),
+  });
+  console.log("Created/updated guardrails for GIVA (maternity/schemes)");
+
+  // GSDM: replace guardrails so they match skill/jobs/career prompt
+  await prisma.guardrail.deleteMany({ where: { voiceAgentId: gsdm.id } });
+  await prisma.guardrail.createMany({
+    data: GSDM_GUARDRAILS.map((g) => ({ ...g, voiceAgentId: gsdm.id })),
+  });
+  console.log("Created/updated guardrails for GSDM (skill/jobs/grievances)");
+
+  // Artemis, Artemis Demo, Rova: add hospital guardrails only if none exist
+  for (const agent of [{ id: artemis.id, slug: "artemis" }, { id: artemisDemo.id, slug: "artemis-demo" }, { id: rova.id, slug: "rova" }]) {
     const count = await prisma.guardrail.count({ where: { voiceAgentId: agent.id } });
     if (count === 0) {
       await prisma.guardrail.createMany({
-        data: RXONE_DEFAULT_GUARDRAILS.map((g) => ({ ...g, voiceAgentId: agent.id })),
+        data: HOSPITAL_RXONE_GUARDRAILS.map((g) => ({ ...g, voiceAgentId: agent.id })),
       });
       console.log(`Created default guardrails for RxOne agent: ${agent.slug}`);
     }

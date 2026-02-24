@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useParams } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -8,6 +8,80 @@ import { Textarea } from "@/components/ui/Textarea";
 import { Card } from "@/components/ui/Card";
 import { VOICE_NAMES, ACCENTS, LANGUAGES, ENGINE_LABELS } from "@/lib/validation";
 import { deriveTemplateFromSample } from "@/lib/samplePayloadDeriver";
+
+// Debounced payload textarea: local state for responsive typing, debounced parent update to avoid full-page re-renders
+function PayloadTextarea({
+  value,
+  onChangeDebounced,
+  valueRef,
+  ...props
+}: {
+  value: string;
+  onChangeDebounced: (v: string) => void;
+  valueRef: React.MutableRefObject<string>;
+} & React.ComponentProps<typeof Textarea>) {
+  const [local, setLocal] = useState(value);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const DEBOUNCE_MS = 250;
+
+  useEffect(() => {
+    setLocal(value);
+    valueRef.current = value;
+  }, [value, valueRef]);
+
+  const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    const v = e.target.value;
+    setLocal(v);
+    valueRef.current = v;
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => {
+      onChangeDebounced(v);
+      debounceRef.current = null;
+    }, DEBOUNCE_MS);
+  };
+
+  return <Textarea {...props} value={local} onChange={handleChange} />;
+}
+
+// Canonical key order for RxOne payload (top-level and meta) so template always displays in correct order
+const RXONE_TEMPLATE_TOP_KEYS = [
+  "call_sid",
+  "user_id",
+  "agent_id",
+  "caller_name",
+  "phone",
+  "interaction_type",
+  "call_purpose",
+  "call_outcome",
+  "transcript",
+  "appointment_booking_details",
+  "meta",
+] as const;
+const META_KEYS = ["channel", "source", "language", "raw_data"] as const;
+
+function normalizeRxOneTemplateOrder(obj: Record<string, unknown>): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  for (const k of RXONE_TEMPLATE_TOP_KEYS) {
+    if (!(k in obj)) continue;
+    const v = obj[k];
+    if (k === "meta" && v && typeof v === "object" && !Array.isArray(v)) {
+      const metaResult: Record<string, unknown> = {};
+      for (const m of META_KEYS) {
+        if (m in (v as Record<string, unknown>)) metaResult[m] = (v as Record<string, unknown>)[m];
+      }
+      for (const m of Object.keys(v as Record<string, unknown>)) {
+        if (!META_KEYS.includes(m as typeof META_KEYS[number])) metaResult[m] = (v as Record<string, unknown>)[m];
+      }
+      result[k] = metaResult;
+    } else {
+      result[k] = v;
+    }
+  }
+  for (const k of Object.keys(obj)) {
+    if (!RXONE_TEMPLATE_TOP_KEYS.includes(k as (typeof RXONE_TEMPLATE_TOP_KEYS)[number])) result[k] = obj[k];
+  }
+  return result;
+}
 
 // Default RxOne payload template (sent to your endpoint after call – voice AI outcome + transcript)
 const DEFAULT_RXONE_TEMPLATE = {
@@ -31,6 +105,7 @@ const DEFAULT_RXONE_TEMPLATE = {
     raw_data: {}
   }
 };
+
 
 // Default Exotel payload structure (what Exotel sends – start event / stream)
 const DEFAULT_EXOTEL_TEMPLATE = {
@@ -112,6 +187,9 @@ export default function ConfigurationPage() {
   const [systemInstructions, setSystemInstructions] = useState("");
   const [siPayloadTemplate, setSiPayloadTemplate] = useState("");
   const [waybeoPayloadTemplate, setWaybeoPayloadTemplate] = useState("");
+  // Refs hold latest payload value so Save uses current text without waiting for debounce; debounce reduces re-renders while typing
+  const siPayloadRef = useRef("");
+  const waybeoPayloadRef = useRef("");
   const [templateNotice, setTemplateNotice] = useState<string | null>(null);
   const [templateNoticeType, setTemplateNoticeType] = useState<"success" | "warning" | null>(null);
   // Webhook endpoint state
@@ -152,16 +230,16 @@ export default function ConfigurationPage() {
           isActive: data.isActive ?? true,
         });
         setSystemInstructions(data.systemInstructions || "");
-        setSiPayloadTemplate(
-          data.siPayloadTemplate 
-            ? JSON.stringify(data.siPayloadTemplate, null, 2)
-            : JSON.stringify(DEFAULT_RXONE_TEMPLATE, null, 2)
-        );
-        setWaybeoPayloadTemplate(
-          data.waybeoPayloadTemplate
-            ? JSON.stringify(data.waybeoPayloadTemplate, null, 2)
-            : JSON.stringify(DEFAULT_EXOTEL_TEMPLATE, null, 2)
-        );
+        const siInit = data.siPayloadTemplate
+          ? JSON.stringify(normalizeRxOneTemplateOrder(data.siPayloadTemplate as Record<string, unknown>), null, 2)
+          : JSON.stringify(DEFAULT_RXONE_TEMPLATE, null, 2);
+        const waybeoInit = data.waybeoPayloadTemplate
+          ? JSON.stringify(data.waybeoPayloadTemplate, null, 2)
+          : JSON.stringify(DEFAULT_EXOTEL_TEMPLATE, null, 2);
+        setSiPayloadTemplate(siInit);
+        setWaybeoPayloadTemplate(waybeoInit);
+        siPayloadRef.current = siInit;
+        waybeoPayloadRef.current = waybeoInit;
         // Set webhook endpoints
         setSiCustomerName(data.siCustomerName || "");
         setSiEndpointUrl(data.siEndpointUrl || "");
@@ -189,9 +267,16 @@ export default function ConfigurationPage() {
     
     let siTemplate = null;
     let waybeoTemplate = null;
-    
+    // Use ref so we have the latest typed value even before debounce flushes
+    const siRaw = siPayloadRef.current || siPayloadTemplate;
+    const waybeoRaw = waybeoPayloadRef.current || waybeoPayloadTemplate;
+
     try {
-      siTemplate = JSON.parse(siPayloadTemplate);
+      const parsed = JSON.parse(siRaw);
+      siTemplate =
+        typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+          ? normalizeRxOneTemplateOrder(parsed as Record<string, unknown>)
+          : parsed;
     } catch {
       alert("Invalid JSON in RxOne Payload Template");
       setSaving(false);
@@ -199,7 +284,7 @@ export default function ConfigurationPage() {
     }
     
     try {
-      waybeoTemplate = JSON.parse(waybeoPayloadTemplate);
+      waybeoTemplate = JSON.parse(waybeoRaw);
     } catch {
       alert("Invalid JSON in Exotel Payload Template");
       setSaving(false);
@@ -276,8 +361,16 @@ export default function ConfigurationPage() {
         );
         setTemplateNoticeType("warning");
       } else {
-        setTemplateNotice("Payload templates are active.");
-        setTemplateNoticeType("success");
+        const cacheClear = result?.cacheClear;
+        if (cacheClear?.success) {
+          setTemplateNotice("Saved. Runtime changes are live on next call.");
+          setTemplateNoticeType("success");
+        } else {
+          setTemplateNotice(
+            "Saved, but telephony cache was not cleared. New calls may use stale config until cache clear/restart."
+          );
+          setTemplateNoticeType("warning");
+        }
       }
 
       setSaved(true);
@@ -292,11 +385,15 @@ export default function ConfigurationPage() {
   };
 
   const resetSiTemplate = () => {
-    setSiPayloadTemplate(JSON.stringify(DEFAULT_RXONE_TEMPLATE, null, 2));
+    const s = JSON.stringify(DEFAULT_RXONE_TEMPLATE, null, 2);
+    setSiPayloadTemplate(s);
+    siPayloadRef.current = s;
   };
 
   const resetWaybeoTemplate = () => {
-    setWaybeoPayloadTemplate(JSON.stringify(DEFAULT_EXOTEL_TEMPLATE, null, 2));
+    const w = JSON.stringify(DEFAULT_EXOTEL_TEMPLATE, null, 2);
+    setWaybeoPayloadTemplate(w);
+    waybeoPayloadRef.current = w;
   };
 
   const handleDeriveSiTemplate = () => {
@@ -304,7 +401,9 @@ export default function ConfigurationPage() {
     setSiDeriveResult(null);
     try {
       const result = deriveTemplateFromSample(siSamplePayload);
-      setSiPayloadTemplate(JSON.stringify(result.template, null, 2));
+      const s = JSON.stringify(result.template, null, 2);
+      setSiPayloadTemplate(s);
+      siPayloadRef.current = s;
       setSiDeriveResult({ 
         mapped: result.mappedFields, 
         literal: result.literalFields,
@@ -320,7 +419,9 @@ export default function ConfigurationPage() {
     setWaybeoDeriveResult(null);
     try {
       const result = deriveTemplateFromSample(waybeoSamplePayload);
-      setWaybeoPayloadTemplate(JSON.stringify(result.template, null, 2));
+      const w = JSON.stringify(result.template, null, 2);
+      setWaybeoPayloadTemplate(w);
+      waybeoPayloadRef.current = w;
       setWaybeoDeriveResult({ 
         mapped: result.mappedFields, 
         literal: result.literalFields,
@@ -339,7 +440,7 @@ export default function ConfigurationPage() {
 
     let payload;
     try {
-      payload = JSON.parse(siPayloadTemplate);
+      payload = JSON.parse(siPayloadRef.current || siPayloadTemplate);
     } catch {
       setSiTestResult({ success: false, error: "Invalid JSON in payload template" });
       return;
@@ -380,7 +481,7 @@ export default function ConfigurationPage() {
 
     let payload;
     try {
-      payload = JSON.parse(waybeoPayloadTemplate);
+      payload = JSON.parse(waybeoPayloadRef.current || waybeoPayloadTemplate);
     } catch {
       setWaybeoTestResult({ success: false, error: "Invalid JSON in Exotel payload template" });
       return;
@@ -915,9 +1016,10 @@ export default function ConfigurationPage() {
                 (call_sid, user_id, agent_id, caller_name, phone, transcript, meta.raw_data; auto-derived from sample or editable)
               </span>
             </label>
-            <Textarea
+            <PayloadTextarea
               value={siPayloadTemplate}
-              onChange={(e) => setSiPayloadTemplate(e.target.value)}
+              onChangeDebounced={setSiPayloadTemplate}
+              valueRef={siPayloadRef}
               rows={25}
               placeholder='{"call_sid":"...","user_id":"...","agent_id":"...","caller_name":"...","phone":"...","call_outcome":"...","transcript":{"summary":"...","segments":[]},"meta":{"channel":"voice_ai","source":"artemis_telephony","raw_data":{}}}'
               className="font-mono text-xs leading-relaxed"
@@ -1113,9 +1215,10 @@ export default function ConfigurationPage() {
                 (event, stream_sid, start.call_sid, start.from, start.to, start.media_format; what Exotel sends when stream starts)
               </span>
             </label>
-            <Textarea
+            <PayloadTextarea
               value={waybeoPayloadTemplate}
-              onChange={(e) => setWaybeoPayloadTemplate(e.target.value)}
+              onChangeDebounced={setWaybeoPayloadTemplate}
+              valueRef={waybeoPayloadRef}
               rows={25}
               placeholder='{"event":"start","stream_sid":"...","sequence_number":"1","start":{"stream_sid":"...","call_sid":"...","account_sid":"rxone1","from":"09556091099","to":"01143146492","media_format":{"encoding":"base64","sample_rate":"8000","bit_rate":"128kbps"}}}'
               className="font-mono text-xs leading-relaxed"

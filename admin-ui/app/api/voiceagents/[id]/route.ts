@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { createVoiceAgentSchema } from "@/lib/validation";
 import { validatePayloadTemplate } from "@/lib/payloadTemplateValidation";
+import { clearTelephonyCache } from "@/lib/telephony-cache";
 
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
   const voiceAgent = await prisma.voiceAgent.findUnique({
@@ -49,12 +50,17 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     
     const siValidation = validatePayloadTemplate(data.siPayloadTemplate);
     const waybeoValidation = validatePayloadTemplate(data.waybeoPayloadTemplate);
+
+    // Clear telephony cache so next call uses updated config (instructions, VMN, webhooks)
+    const cacheClear = await clearTelephonyCache(voiceAgent.slug ?? undefined);
+
     return NextResponse.json({
       voiceAgent,
       templateValidation: {
         si: siValidation,
         waybeo: waybeoValidation,
       },
+      cacheClear,
     });
   } catch (err: unknown) {
     console.error(`[PATCH /api/voiceagents/${params.id}] ERROR:`, err);

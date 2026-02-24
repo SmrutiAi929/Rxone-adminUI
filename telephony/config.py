@@ -30,6 +30,8 @@ class Config:
     HOST: str = os.getenv("HOST", "0.0.0.0")
     PORT: int = int(os.getenv("PORT", os.getenv("PYTHON_PORT", "8081")))
     WS_PATH: str = os.getenv("WS_PATH", "/ws")
+    # Telephony HTTP port for cache clear/status (Admin UI on 3100 calls this after saving agent config)
+    ADMIN_PORT: int = int(os.getenv("ADMIN_PORT", "8082"))
 
     DEBUG: bool = _env_bool("DEBUG", False)
     LOG_TRANSCRIPTS: bool = _env_bool("LOG_TRANSCRIPTS", True)  # Show transcript text in logs
@@ -94,6 +96,7 @@ class Config:
         print("VoiceAgent Telephony (Gemini Live) - Configuration")
         print("=" * 68)
         print(f"Server: ws://{self.HOST}:{self.PORT}{self.WS_PATH}")
+        print(f"Admin HTTP: http://{self.HOST}:{self.ADMIN_PORT} (cache clear/status)")
         print(f"Gemini model: {self.GEMINI_MODEL}")
         print(f"Voice: {self.GEMINI_VOICE}")
         print(f"Location: {self.GEMINI_LOCATION}")

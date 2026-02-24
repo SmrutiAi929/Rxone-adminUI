@@ -42,6 +42,7 @@ from urllib.parse import urlparse, parse_qs
 import base64 as b64_mod
 
 import aiohttp
+import aiohttp.web
 import numpy as np
 import websockets
 from websockets.exceptions import ConnectionClosed
@@ -695,6 +696,33 @@ ADMIN_API_BASE = os.getenv("ADMIN_API_BASE", "http://127.0.0.1:3100")
 
 # Module-level cache for agent config (includes VMN mappings, prompt, webhook endpoints)
 _agent_config_cache: Dict[str, Dict[str, Any]] = {}
+
+
+def clear_agent_cache(agent: Optional[str] = None) -> Dict[str, Any]:
+    """
+    Clear cached agent configuration to force reload from Admin UI.
+
+    Args:
+        agent: Specific agent slug to clear (e.g., "artemis", "giva"), or None to clear all
+
+    Returns:
+        Dict with status and count of cleared entries
+    """
+    global _agent_config_cache
+
+    if agent:
+        agent_lower = agent.lower()
+        if agent_lower in _agent_config_cache:
+            del _agent_config_cache[agent_lower]
+            print(f"[telephony] 🔄 Cache cleared for agent: {agent}")
+            return {"status": "success", "agent": agent, "cleared": 1}
+        print(f"[telephony] ℹ️ No cached config found for agent: {agent}")
+        return {"status": "not_found", "agent": agent, "cleared": 0}
+    else:
+        count = len(_agent_config_cache)
+        _agent_config_cache.clear()
+        print(f"[telephony] 🔄 Cache cleared for all agents ({count} entries)")
+        return {"status": "success", "cleared": count}
 
 
 def _fetch_agent_config_from_api(agent: str) -> Optional[Dict[str, Any]]:
@@ -2793,10 +2821,46 @@ async def _save_call_data(session: TelephonySession, cfg: Config) -> None:
         print(f"[{session.ucid}] ❌ Error saving call data: {e}")
 
 
+def _create_admin_app() -> aiohttp.web.Application:
+    """Create aiohttp app for admin endpoints (cache clear/status)."""
+
+    async def cache_clear(request: aiohttp.web.Request) -> aiohttp.web.Response:
+        try:
+            body = await request.json() if request.body_exists else {}
+            agent = body.get("agent")
+            if agent is not None and not isinstance(agent, str):
+                agent = None
+            result = clear_agent_cache(agent)
+            return aiohttp.web.json_response(result)
+        except Exception as e:
+            return aiohttp.web.json_response(
+                {"status": "error", "error": str(e)}, status=500
+            )
+
+    async def cache_status(_request: aiohttp.web.Request) -> aiohttp.web.Response:
+        cached = list(_agent_config_cache.keys())
+        return aiohttp.web.json_response(
+            {"cached_agents": cached, "count": len(cached)}
+        )
+
+    app = aiohttp.web.Application()
+    app.router.add_post("/cache/clear", cache_clear)
+    app.router.add_get("/cache/status", cache_status)
+    return app
+
+
 async def main() -> None:
     cfg = Config()
     Config.validate(cfg)
     cfg.print_config()
+
+    # Start admin HTTP server for cache clear/status (Admin UI calls this after save)
+    admin_app = _create_admin_app()
+    runner = aiohttp.web.AppRunner(admin_app)
+    await runner.setup()
+    admin_site = aiohttp.web.TCPSite(runner, cfg.HOST, cfg.ADMIN_PORT)
+    await admin_site.start()
+    print(f"✅ Telephony admin HTTP on http://{cfg.HOST}:{cfg.ADMIN_PORT} (cache/clear, cache/status)")
 
     # websockets.serve passes (websocket, path) for the legacy API; handler accepts both.
     async with websockets.serve(handle_client, cfg.HOST, cfg.PORT):
