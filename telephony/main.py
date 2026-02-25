@@ -59,6 +59,7 @@ from gemini_extractor import (
     build_response_data_from_extraction,
     build_extracted_map,
 )
+import doctor_utils as dr_utils
 
 
 @dataclass
@@ -1338,6 +1339,66 @@ async def _gemini_reader(
                         print(f"[{session.ucid}] ⚠️ Failed to send function response: {e}")
                     print(f"[{session.ucid}] ⏳ Waiting for goodbye message before hangup...")
 
+                elif func_name == "search_doctor":
+                    # Artemis: search for doctors by name or department
+                    doctor_name = func_args.get("doctor_name")
+                    department = func_args.get("department")
+                    
+                    print(f"[{session.ucid}] 🔍 search_doctor: name={doctor_name}, department={department}")
+                    
+                    doctors_data = dr_utils.load_doctor_data()
+                    found_doctors = []
+                    
+                    if doctor_name:
+                        # Try searching by name first
+                        result = dr_utils.search_doctor_by_name(doctors_data, doctor_name)
+                        if result:
+                            # result is (department_name, doctor_dict)
+                            found_doctors.append({"department": result[0], "doctor": result[1]})
+                        elif department:
+                            # Fallback to department if name not found
+                            doctors = dr_utils.search_doctors_by_department(doctors_data, department)
+                            for doc in doctors:
+                                found_doctors.append({"department": department, "doctor": doc})
+                    elif department:
+                        # Search by department only
+                        doctors = dr_utils.search_doctors_by_department(doctors_data, department)
+                        # The search_doctors_by_department function might match a partial name
+                        # We need to find the actual department name used in the data
+                        actual_dept = department
+                        for dept_name in doctors_data.keys():
+                            if department.lower() in dept_name.lower():
+                                actual_dept = dept_name
+                                break
+                        for doc in doctors:
+                            found_doctors.append({"department": actual_dept, "doctor": doc})
+                    
+                    if found_doctors:
+                        # Format response for Gemini
+                        response_text = ""
+                        for item in found_doctors[:5]: # Cap at 5 doctors to avoid prompt bloat
+                            response_text += dr_utils.format_doctor_info(item["doctor"], item["department"]) + "\n\n"
+                        
+                        response = {
+                            "status": "success",
+                            "count": len(found_doctors),
+                            "doctors_info": response_text.strip()
+                        }
+                    else:
+                        response = {
+                            "status": "not_found",
+                            "message": f"No doctors found for {doctor_name or department}."
+                        }
+                    
+                    try:
+                        await session.gemini.send_function_response(
+                            call_id=func_id,
+                            func_name=func_name,
+                            response=response
+                        )
+                    except Exception as e:
+                        print(f"[{session.ucid}] ⚠️ Failed to send search_doctor response: {e}")
+
                 elif func_name == "capture_booking_details":
                     # Artemis/Artemis Demo: store caller_name, patient_name, age, gender, doctor, date, time
                     # Caller = person on phone (asked after greeting). Patient = person appointment is for (may be same or different).
@@ -1796,50 +1857,79 @@ async def handle_client(connection):
     print(f"[telephony] 📥 Incoming path: {path!r}")
     client_ws = connection
 
-    # websockets passes the request path including querystring (e.g. "/wsNew1?agent=spotlight").
+    # websockets passes the request path including querystring (e.g. \"/wsNew1?agent=spotlight\").
     # Waybeo/Ozonetel commonly append query params; accept those as long as the base path matches.
     parsed_url = urlparse(path or "")
     base_path = parsed_url.path
     query_params = parse_qs(parsed_url.query)
-    
+
+    # ── Path-based agent routing ──────────────────────────────────────────────
+    # Support /exotel/<agent-name> (e.g. /exotel/giva, /exotel/artemis-demo).
+    # This is the preferred method for both inbound and outbound calls because:
+    #   • Exotel does NOT forward ?agent= query params to the WebSocket endpoint.
+    #   • Outbound calls can originate from any number, so VMN mapping is unreliable.
+    # The path segment unambiguously identifies the target agent.
+    path_segments = [s for s in base_path.strip("/").split("/") if s]
+    # path_segments examples:
+    #   /exotel/giva        → ["exotel", "giva"]
+    #   /exotel/artemis-demo → ["exotel", "artemis-demo"]
+    #   /exotel              → ["exotel"]
+    #   /wsNew1             → ["wsNew1"]
+
+    is_exotel_path = path_segments and path_segments[0] == "exotel"
+    path_agent = path_segments[1] if is_exotel_path and len(path_segments) >= 2 else None
+
     # Extract agent parameter
-    # For /wsNew1 path: agent should be in query params (?agent=giva)
-    # For /exotel path: default to "giva" (will be resolved from VMN after start event)
-    # For other paths: default to "spotlight" (Kia)
-    if base_path == "/exotel":
-        agent = query_params.get("agent", ["giva"])[0]  # Default to giva for Exotel/RxOne
+    # Priority: 1) URL path segment  2) ?agent= query param  3) VMN mapping (resolved later)
+    if path_agent and path_agent.lower() in VALID_AGENTS:
+        # e.g. /exotel/giva  or  /exotel/artemis-demo
+        agent = path_agent.lower()
+        print(f"[telephony] 🛤️  Agent resolved from URL path: '{agent}'")
+    elif base_path == "/exotel" or is_exotel_path:
+        # Bare /exotel or unknown sub-path → fall back to query param, then VMN (resolved later)
+        agent = query_params.get("agent", ["giva"])[0]
     elif base_path == "/wsNew1":
         agent = query_params.get("agent", ["giva"])[0]  # Default to giva for RxOne/wsNew1
     else:
         agent = query_params.get("agent", ["spotlight"])[0]  # Default to spotlight for Kia
 
-    # Accept configured base path (e.g. /ws or /wsNew1) or /exotel (Exotel telephony provider)
+    # Accept configured base path (e.g. /ws or /wsNew1), /exotel, OR /exotel/<agent>
     # /wsNew1 is used by RxOne/Exotel with ?agent= query parameter
-    valid_paths = [cfg.WS_PATH, "/wsNew1", "/exotel"]
-    if base_path not in valid_paths:
+    valid_base_roots = [cfg.WS_PATH.strip("/"), "wsNew1", "exotel"]
+    base_root = path_segments[0] if path_segments else ""
+    if base_root not in valid_base_roots:
         if cfg.DEBUG:
             print(
-                f"[telephony] ❌ Rejecting connection: path={path!r} base_path={base_path!r} expected one of {valid_paths}"
+                f"[telephony] ❌ Rejecting connection: path={path!r} base_path={base_path!r} valid roots={valid_base_roots}"
             )
         await client_ws.close(code=1008, reason="Invalid path")
         return
 
-    # For /exotel path, allow agent to be resolved later from VMN mappings
-    # For /wsNew1 path, agent should be in query params (?agent=giva)
-    # For other paths, validate agent now
-    if base_path == "/wsNew1":
-        # /wsNew1 requires agent in query params
+    # Validate agent for paths where it is already known
+    # For bare /exotel (no agent sub-path), defer validation until VMN is resolved
+    if base_root == "wsNew1":
         if agent.lower() not in VALID_AGENTS:
             print(f"[telephony] ❌ Rejecting unknown agent: {agent!r} (valid: {VALID_AGENTS})")
             await client_ws.close(code=1008, reason=f"Unknown agent: {agent}")
             return
-    elif base_path != "/exotel":
+    elif base_root == "exotel" and path_agent:
+        # Agent was specified in the path — validate it now
+        if agent.lower() not in VALID_AGENTS:
+            print(f"[telephony] ❌ Rejecting unknown agent path: {agent!r} (valid: {VALID_AGENTS})")
+            await client_ws.close(code=1008, reason=f"Unknown agent: {agent}")
+            return
+    elif base_root != "exotel":
         # For other paths (like /ws), validate agent now
         if agent.lower() not in VALID_AGENTS:
             print(f"[telephony] ❌ Rejecting unknown agent: {agent!r} (valid: {VALID_AGENTS})")
             await client_ws.close(code=1008, reason=f"Unknown agent: {agent}")
             return
-    # For /exotel path, agent will be resolved from VMN mappings after start event
+    # For bare /exotel (no sub-path), agent will be resolved from VMN mappings after start event
+
+    # Keep base_path consistent for downstream checks that reference it (e.g. if base_path == "/exotel")
+    # Normalise so that /exotel/giva is treated identically to /exotel for VMN-override logic below.
+    if is_exotel_path:
+        base_path = "/exotel"
 
     if cfg.DEBUG:
         print(f"[telephony] 🎯 Agent: {agent}")
@@ -2069,9 +2159,9 @@ async def handle_client(connection):
                 or session.ucid  # Fallback to call_sid if stream_sid not found
             )
 
-        # For /exotel path: Resolve agent from VMN mappings if not already set
-        # This allows Exotel to work without ?agent= query parameter
-        if base_path == "/exotel" and session.vmn:
+        # For /exotel path: Resolve agent from VMN mappings ONLY if agent was NOT set from URL path
+        # If path_agent was set (e.g. /exotel/giva), skip VMN override — URL path takes priority
+        if base_path == "/exotel" and session.vmn and not path_agent:
             resolved_agent = _resolve_agent_from_vmn(session.vmn)
             if resolved_agent:
                 agent = resolved_agent
@@ -2702,6 +2792,7 @@ async def _save_call_data(session: TelephonySession, cfg: Config) -> None:
                         endpoint_url=rxone_endpoint,
                         auth_header=rxone_auth,
                         call_id=session.ucid,
+                        webhook_name="RxOne",
                     )
                     session.si_webhook_response = si_result
                     

@@ -69,24 +69,88 @@ def search_doctors_by_department(doctors_data: Dict[str, List[Dict[str, Any]]], 
     """
     Get all doctors in a specific department (case-insensitive, partial match).
     
-    Args:
-        doctors_data: Dictionary with department names as keys
-        department: Department name to search for
-        
-    Returns:
-        List of doctor dictionaries in that department
+    Now supports stem-based matching (e.g. Dermatolog matching Dermatology)
+    and manual mappings for common variations.
     """
     department_lower = department.lower().strip()
     
-    # First try exact match
+    # 1. Manual Mappings for common conversational variations
+    mappings = {
+        "dermatologists": "Dermatology",
+        "dermatologist": "Dermatology",
+        "gynaecologist": "Obstetrics & Gynaecology",
+        "gynecologist": "Obstetrics & Gynaecology",
+        "gynaecology": "Obstetrics & Gynaecology",
+        "cardiologist": "Cardiology",
+        "orthopaedic surgeon": "Orthopaedics",
+        "ortho": "Orthopaedics",
+        "gastro": "Gastroenterology",
+        "endo": "Endocrinology",
+        "dentist": "Dental",
+        "ent": "ENT",
+        "mental health": "Mental Health",
+        "psychology": "Mental Health",
+        "psychiatry": "Mental Health",
+        "psychologist": "Mental Health",
+        "psychiatrist": "Mental Health",
+        "counselling": "Mental Health",
+        "nephro": "Nephrology",
+        "nephrologist": "Nephrology",
+        "neuro": "Neurology",
+        "neurologist": "Neurology",
+        "epilepsy": "Neurology",
+        "neuro surgery": "Neuro Surgery",
+        "neurosurgery": "Neuro Surgery",
+        "neurosurgeon": "Neuro Surgery",
+        "neuro intervention": "Neuro Intervention",
+        "neurointervention": "Neuro Intervention",
+        "eye": "Ophthalmology",
+        "eye doctor": "Ophthalmology",
+        "ophthalmologist": "Ophthalmology",
+        "ophthalmology": "Ophthalmology",
+        "vision": "Ophthalmology",
+        "urology": "Urology",
+        "urologist": "Urology",
+        "kidney stone": "Urology",
+        "bladder": "Urology",
+        "prostate": "Urology",
+        "pulmonology": "Pulmonology",
+        "pulmonologist": "Pulmonology",
+        "lungs": "Pulmonology",
+        "breathing": "Pulmonology",
+        "asthma": "Pulmonology",
+        "chest": "Pulmonology",
+        "physio": "Physiotherapy",
+        "physical therapy": "Physiotherapy",
+        "rehab": "Physiotherapy",
+        "radiation": "Radiation Oncology",
+        "cancer": "Radiation Oncology",
+        "tumor": "Radiation Oncology",
+        "cyberknife": "Radiation Oncology"
+    }
+    
+    if department_lower in mappings:
+        target = mappings[department_lower]
+        if target in doctors_data:
+            return doctors_data[target]
+
+    # 2. Exact match
     for dept_name, doctors in doctors_data.items():
         if dept_name.lower() == department_lower:
             return doctors
     
-    # Then try partial match
+    # 3. Partial match (substring)
     for dept_name, doctors in doctors_data.items():
-        if department_lower in dept_name.lower():
+        dn_lower = dept_name.lower()
+        if department_lower in dn_lower or dn_lower in department_lower:
             return doctors
+    
+    # 4. Stem-based match (match first 7+ characters)
+    if len(department_lower) >= 7:
+        stem = department_lower[:7]
+        for dept_name, doctors in doctors_data.items():
+            if dept_name.lower().startswith(stem):
+                return doctors
     
     return []
 

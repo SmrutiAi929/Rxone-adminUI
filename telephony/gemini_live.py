@@ -117,6 +117,69 @@ Do NOT call this function:
                 },
                 "required": ["reason"]
             }
+        },
+        {
+            "name": "search_doctor",
+            "description": "Search for doctor availability by name or department/specialty.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "doctor_name": {
+                        "type": "STRING",
+                        "description": "Doctor's name (e.g. 'Dr Arpit Jain')"
+                    },
+                    "department": {
+                        "type": "STRING",
+                        "description": "Department or specialty name (e.g. 'Obstetrics & Gynaecology', 'Internal Medicine')"
+                    }
+                }
+            }
+        },
+        {
+            "name": "capture_booking_details",
+            "description": "Capture final booking details for an appointment.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "caller_name": {
+                        "type": "STRING",
+                        "description": "Name of the person making the call"
+                    },
+                    "patient_name": {
+                        "type": "STRING",
+                        "description": "Name of the patient"
+                    },
+                    "patient_age": {
+                        "type": "INTEGER",
+                        "description": "Age of the patient"
+                    },
+                    "patient_gender": {
+                        "type": "STRING",
+                        "description": "Gender of the patient (male/female)"
+                    },
+                    "appointment_date": {
+                        "type": "STRING",
+                        "description": "Date in YYYY-MM-DD format"
+                    },
+                    "appointment_time": {
+                        "type": "STRING",
+                        "description": "Time in HH:MM 24-hour format"
+                    },
+                    "doctor_name": {
+                        "type": "STRING",
+                        "description": "Name of the doctor selected"
+                    },
+                    "department": {
+                        "type": "STRING",
+                        "description": "Department name"
+                    },
+                    "reason_for_visit": {
+                        "type": "STRING",
+                        "description": "Reason for the visit (optional)"
+                    }
+                },
+                "required": ["caller_name", "patient_name", "patient_age", "patient_gender", "appointment_date", "appointment_time"]
+            }
         }
     ]
 }

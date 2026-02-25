@@ -625,10 +625,10 @@ async function main() {
 
   // RxOne user_id (same for most); agent_id per agent for payload
   const RXONE_USER_ID = "bf340db3-512a-456f-be1f-d1dbd3ca93a6";
-  const RXONE_ARTEMIS_USER_ID = "77071afc-6bcc-4b15-8b93-31c4933dc93b";  // Artemis only (01143146492)
+  const RXONE_ARTEMIS_USER_ID = "f40d0953-b16e-48b4-85e1-6238b7c6d028";  // Artemis only (01143146492)
   const RXONE_AGENT_IDS: Record<string, string> = {
     "artemis-demo": "6978b2ea64b7d02ee9042b25",  // Artemis Demo: 01140847007
-    artemis: "6957df5e1475506fbd890364",         // Artemis: 01143146492
+    artemis: "695e0af98bcbc0b66a17aa44",         // Artemis: 01143146492
     gsdm: "698061fa7456e9a4551f2672",
     giva: "698061a87456e9a4551f2671",
     rova: "695e0dec8bcbc0b66a17aa46",
